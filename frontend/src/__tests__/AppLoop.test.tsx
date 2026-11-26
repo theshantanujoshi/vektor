@@ -3,7 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
-import type { CoachingHypothesis, RunProjectionDTO, RunSummaryDTO } from "../types/runlens";
+import type { CoachingHypothesis, RunProjectionDTO, RunSummaryDTO } from "../types/vektor";
 
 function makeRun(id: string, isRef: boolean, totalMs: number): RunSummaryDTO {
   return {
@@ -70,7 +70,7 @@ describe("App full 7-step UI loop", () => {
       evaluation_summary: {},
       provenance: {
         source: "inferred",
-        adapter_id: "runlens.hypothesis",
+        adapter_id: "vektor.hypothesis",
         adapter_version: "0.1.0",
         confidence: 0.89,
         evidence_refs: ["att_1"],
@@ -251,7 +251,7 @@ describe("App full 7-step UI loop", () => {
         return new Response(
           JSON.stringify({
             status: "ok",
-            data_dir: "D:/tmp/runlens",
+            data_dir: "D:/tmp/vektor",
             spa_built: true,
             supported_games: ["trackmania_2020"],
           }),

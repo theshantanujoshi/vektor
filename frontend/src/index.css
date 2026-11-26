@@ -92,7 +92,7 @@ button {
   text-underline-offset: 3px;
 }
 
-.rl-prose {
+.vk-prose {
   text-wrap: pretty;
 }
 
@@ -105,20 +105,20 @@ button {
 }
 
 /* Elevation declared once cleanly via crisp architectural hairline */
-.rl-card {
+.vk-card {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: 14px;
 }
 
-.rl-btn {
+.vk-btn {
   transition: background-color var(--duration-fast) var(--ease-out),
     border-color var(--duration-fast) var(--ease-out),
     color var(--duration-fast) var(--ease-out),
     transform var(--duration-fast) var(--ease-out);
 }
 
-.rl-btn:active:not(:disabled) {
+.vk-btn:active:not(:disabled) {
   transform: scale(0.98);
 }
 
@@ -131,7 +131,7 @@ select:focus-visible,
   outline-offset: 2px;
 }
 
-.rl-keycap {
+.vk-keycap {
   border: 1px solid var(--border-strong);
   border-radius: 5px;
   background-color: var(--bg-surface);
@@ -148,11 +148,11 @@ select:focus-visible,
     scroll-behavior: auto;
   }
 
-  .rl-btn {
+  .vk-btn {
     transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
   }
 
-  .rl-btn:active:not(:disabled) {
+  .vk-btn:active:not(:disabled) {
     transform: none;
   }
 }

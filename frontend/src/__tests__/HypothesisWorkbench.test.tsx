@@ -3,7 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HypothesisWorkbench } from "../components/HypothesisWorkbench";
-import type { CoachingHypothesis, RunSummaryDTO } from "../types/runlens";
+import type { CoachingHypothesis, RunSummaryDTO } from "../types/vektor";
 
 const sampleHyp: CoachingHypothesis = {
   hypothesis_id: "hyp_1",
@@ -31,7 +31,7 @@ const sampleHyp: CoachingHypothesis = {
   evaluation_summary: {},
   provenance: {
     source: "inferred",
-    adapter_id: "runlens.hypothesis",
+    adapter_id: "vektor.hypothesis",
     adapter_version: "0.1.0",
     confidence: 0.89,
     evidence_refs: ["att_1"],

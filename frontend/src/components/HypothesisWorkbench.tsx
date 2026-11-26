@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, FlaskConical, HelpCircle, PlayCircle, XCircle } from "lucide-react";
 import { ApiClientError } from "../api/client";
 import { useSeedSyntheticMutation, useVerifyMutation } from "../api/queries";
-import type { CoachingHypothesis, RunSummaryDTO } from "../types/runlens";
+import type { CoachingHypothesis, RunSummaryDTO } from "../types/vektor";
 
 interface HypothesisWorkbenchProps {
   hypotheses: CoachingHypothesis[];
@@ -79,7 +79,7 @@ export function HypothesisWorkbench({
   return (
     <section
       aria-label="Falsifiable coaching hypothesis workbench"
-      className="rl-card p-5"
+      className="vk-card p-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E6E8EE] pb-3.5">
         <div>
@@ -96,7 +96,7 @@ export function HypothesisWorkbench({
             type="button"
             onClick={() => handleGenerateFollowup("followup_complied")}
             disabled={seedMut.isPending}
-            className="rl-btn inline-flex min-h-[32px] items-center gap-1.5 whitespace-nowrap rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 text-xs font-medium text-[#065F46] hover:bg-[#D1FAE5] disabled:opacity-50"
+            className="vk-btn inline-flex min-h-[32px] items-center gap-1.5 whitespace-nowrap rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 text-xs font-medium text-[#065F46] hover:bg-[#D1FAE5] disabled:opacity-50"
           >
             <FlaskConical strokeWidth={1.75} className="h-3.5 w-3.5" aria-hidden="true" />
             Practice: Complied
@@ -105,7 +105,7 @@ export function HypothesisWorkbench({
             type="button"
             onClick={() => handleGenerateFollowup("followup_not_executed")}
             disabled={seedMut.isPending}
-            className="rl-btn min-h-[32px] whitespace-nowrap rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-3 py-1 text-xs font-medium text-[#92400E] hover:bg-[#FEF3C7] disabled:opacity-50"
+            className="vk-btn min-h-[32px] whitespace-nowrap rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-3 py-1 text-xs font-medium text-[#92400E] hover:bg-[#FEF3C7] disabled:opacity-50"
           >
             Practice: Not Executed
           </button>
@@ -113,7 +113,7 @@ export function HypothesisWorkbench({
             type="button"
             onClick={() => handleGenerateFollowup("followup_refuted_line")}
             disabled={seedMut.isPending}
-            className="rl-btn min-h-[32px] whitespace-nowrap rounded-full border border-[#FECDD3] bg-[#FFF1F2] px-3 py-1 text-xs font-medium text-[#9F1239] hover:bg-[#FFE4E6] disabled:opacity-50"
+            className="vk-btn min-h-[32px] whitespace-nowrap rounded-full border border-[#FECDD3] bg-[#FFF1F2] px-3 py-1 text-xs font-medium text-[#9F1239] hover:bg-[#FFE4E6] disabled:opacity-50"
           >
             Practice: Refuted Line
           </button>
@@ -164,7 +164,7 @@ export function HypothesisWorkbench({
                   return (
                     <label
                       key={r.run_id}
-                      className={`rl-btn inline-flex min-h-[32px] cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1 font-mono text-[11px] font-medium ${
+                      className={`vk-btn inline-flex min-h-[32px] cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1 font-mono text-[11px] font-medium ${
                         checked
                           ? "border-[#4B5CE7] bg-[#EEF1FF] text-[#1E3A8A]"
                           : "border-[#D5D9E2] bg-white text-[#374151] hover:border-[#9CA3AF]"
@@ -229,17 +229,17 @@ export function HypothesisWorkbench({
                       type="button"
                       disabled={selectedFollowups.length === 0 || verifyMut.isPending}
                       onClick={() => handleVerify(hyp.hypothesis_id)}
-                      className="rl-btn inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-full bg-[#111827] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#1F2937] disabled:cursor-not-allowed disabled:opacity-40"
+                      className="vk-btn inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-full bg-[#111827] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#1F2937] disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <PlayCircle strokeWidth={1.75} className="h-3.5 w-3.5" aria-hidden="true" />
                       {verifyMut.isPending ? "Verifying…" : "Verify Hypothesis"}
                     </button>
                   </div>
 
-                  <p className="rl-prose mt-2.5 max-w-[68ch] text-[13px] font-medium text-[#111827]">
+                  <p className="vk-prose mt-2.5 max-w-[68ch] text-[13px] font-medium text-[#111827]">
                     {hyp.statement}
                   </p>
-                  <p className="rl-prose mt-1 max-w-[68ch] text-xs text-[#4B5563]">
+                  <p className="vk-prose mt-1 max-w-[68ch] text-xs text-[#4B5563]">
                     <strong className="font-semibold text-[#111827]">Drill:</strong>{" "}
                     {hyp.recommended_drill}
                   </p>

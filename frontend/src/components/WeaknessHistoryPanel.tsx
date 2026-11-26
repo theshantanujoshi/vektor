@@ -1,5 +1,5 @@
 import { Flame, ShieldCheck } from "lucide-react";
-import type { PublicSourcePolicy, WeaknessSummaryDTO } from "../types/runlens";
+import type { PublicSourcePolicy, WeaknessSummaryDTO } from "../types/vektor";
 
 interface WeaknessHistoryPanelProps {
   weaknesses: WeaknessSummaryDTO | undefined;
@@ -17,7 +17,7 @@ export function WeaknessHistoryPanel({ weaknesses, publicSources }: WeaknessHist
       aria-label="Player weakness history and public benchmark policies"
       className="grid grid-cols-1 gap-4 lg:grid-cols-2"
     >
-      <div className="rl-card p-5">
+      <div className="vk-card p-5">
         <div className="flex items-center justify-between border-b border-[#E6E8EE] pb-3">
           <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-[#111827]">
             Recurring Rank-1 Weaknesses
@@ -76,7 +76,7 @@ export function WeaknessHistoryPanel({ weaknesses, publicSources }: WeaknessHist
         )}
       </div>
 
-      <div className="rl-card p-5">
+      <div className="vk-card p-5">
         <div className="flex items-center justify-between border-b border-[#E6E8EE] pb-3">
           <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-[#111827]">
             Public Source Licensing Ledger

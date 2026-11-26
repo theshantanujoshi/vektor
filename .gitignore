@@ -11,8 +11,8 @@ build/
 *.db
 *.db-journal
 *.npz
-.runlens/
+.vektor/
 tmp/
 frontend/node_modules/
 frontend/dist/
-src/runlens/web/static/
+src/vektor/web/static/

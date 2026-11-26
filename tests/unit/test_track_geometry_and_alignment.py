@@ -2,15 +2,15 @@
 
 import numpy as np
 
-from runlens.adapters.trackmania.synthetic import (
+from vektor.adapters.trackmania.synthetic import (
     build_synthetic_circuit_geometry,
     generate_synthetic_suite,
     simulate_synthetic_run,
 )
-from runlens.alignment.segments import compute_segment_outcomes, partition_segments
-from runlens.alignment.spatial import align_run_to_track
-from runlens.alignment.track_geometry import infer_track_geometry_from_runs
-from runlens.core.schema import (
+from vektor.alignment.segments import compute_segment_outcomes, partition_segments
+from vektor.alignment.spatial import align_run_to_track
+from vektor.alignment.track_geometry import infer_track_geometry_from_runs
+from vektor.core.schema import (
     CanonicalRun,
     DataSource,
     NormalizedEvent,

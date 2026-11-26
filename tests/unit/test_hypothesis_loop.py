@@ -1,20 +1,20 @@
 """Unit tests for empirical noise bounds and closed-loop hypothesis verdicts."""
 
-from runlens.adapters.trackmania.synthetic import (
+from vektor.adapters.trackmania.synthetic import (
     build_synthetic_circuit_geometry,
     generate_synthetic_suite,
 )
-from runlens.alignment.segments import compute_segment_outcomes, partition_segments
-from runlens.alignment.spatial import align_run_to_track
-from runlens.attribution.engine import attribute_performance_gaps
-from runlens.core.schema import (
+from vektor.alignment.segments import compute_segment_outcomes, partition_segments
+from vektor.alignment.spatial import align_run_to_track
+from vektor.attribution.engine import attribute_performance_gaps
+from vektor.core.schema import (
     BehaviorPredicate,
     CoachingHypothesis,
     DataSource,
     HypothesisStatus,
     Provenance,
 )
-from runlens.hypothesis.loop import (
+from vektor.hypothesis.loop import (
     compute_empirical_noise_threshold,
     evaluate_hypothesis,
     generate_hypotheses,
@@ -222,7 +222,7 @@ def test_delta_le_predicate_and_non_braking_hypothesis_generation() -> None:
         ref_aligned_list=ref_aligned,
         segments=segments,
     )
-    from runlens.core.schema import AttributionFactor
+    from vektor.core.schema import AttributionFactor
 
     base_attr = attrs[0]
     for factor in (

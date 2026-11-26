@@ -15,7 +15,7 @@ export default defineConfig({
     },
   },
   build: {
-    outDir: "../src/runlens/web/static",
+    outDir: "../src/vektor/web/static",
     emptyOutDir: true,
   },
   test: {

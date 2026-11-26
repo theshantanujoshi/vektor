@@ -10,12 +10,12 @@ import httpx
 import pytest
 from typer.testing import CliRunner
 
-from runlens.adapters.trackmania.public_refs import (
+from vektor.adapters.trackmania.public_refs import (
     TrackmaniaPublicClient,
     inspect_gbx_header,
 )
-from runlens.cli import app
-from runlens.storage.store import LocalRunStore
+from vektor.cli import app
+from vektor.storage.store import LocalRunStore
 
 
 def _build_synthetic_gbx(
@@ -175,7 +175,7 @@ def test_cli_fetch_tmx_command_with_monkeypatched_client(
         return httpx.Response(404)
 
     monkeypatch.setattr(
-        "runlens.cli.TrackmaniaPublicClient",
+        "vektor.cli.TrackmaniaPublicClient",
         lambda: TrackmaniaPublicClient(transport=httpx.MockTransport(handler)),
     )
 

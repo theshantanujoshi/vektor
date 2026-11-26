@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { AttributionPanel } from "../components/AttributionPanel";
-import type { CoachingReport, PerformanceAttribution, RunSummaryDTO } from "../types/runlens";
+import type { CoachingReport, PerformanceAttribution, RunSummaryDTO } from "../types/vektor";
 
 const sampleRun: RunSummaryDTO = {
   run_id: "player_base_4",
@@ -48,7 +48,7 @@ const sampleAttr: PerformanceAttribution = {
     "Most supported explanation (braking_profile, confidence 0.89): accounts for an estimated 396–431 ms deficit.",
   provenance: {
     source: "inferred",
-    adapter_id: "runlens.attribution",
+    adapter_id: "vektor.attribution",
     adapter_version: "0.1.0",
     confidence: 0.89,
     evidence_refs: ["ref_pro_1"],

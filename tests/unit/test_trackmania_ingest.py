@@ -7,16 +7,16 @@ import json
 import math
 from pathlib import Path
 
-from runlens.adapters.trackmania.adapter import TrackmaniaAdapter
-from runlens.adapters.trackmania.ingest import (
+from vektor.adapters.trackmania.adapter import TrackmaniaAdapter
+from vektor.adapters.trackmania.ingest import (
     _normalize_surface,
     load_openplanet_jsonl,
     load_telemetry_file,
     load_tmdojo_telemetry,
 )
-from runlens.core.schema import DataSource
-from runlens.pipeline import analyze_run_against_references, ingest_run
-from runlens.storage.store import LocalRunStore
+from vektor.core.schema import DataSource
+from vektor.pipeline import analyze_run_against_references, ingest_run
+from vektor.storage.store import LocalRunStore
 
 
 def _simulate_openplanet_frames(

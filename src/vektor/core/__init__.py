@@ -1,0 +1,46 @@
+"""Core game-agnostic schemas and adapter contracts."""
+
+from vektor.core.adapter import AdapterRegistry, GameAdapter
+from vektor.core.schema import (
+    AttributionFactor,
+    BehaviorPredicate,
+    CanonicalRun,
+    CoachingHypothesis,
+    DataSource,
+    DecisionType,
+    HypothesisStatus,
+    InferredDecision,
+    NormalizedEvent,
+    PerformanceAttribution,
+    Provenance,
+    PublicSourcePolicy,
+    RawObservation,
+    RunContext,
+    RunOutcome,
+    SegmentOutcome,
+    SupportLabel,
+    Vec3,
+)
+
+__all__ = [
+    "AdapterRegistry",
+    "AttributionFactor",
+    "BehaviorPredicate",
+    "CanonicalRun",
+    "CoachingHypothesis",
+    "DataSource",
+    "DecisionType",
+    "GameAdapter",
+    "HypothesisStatus",
+    "InferredDecision",
+    "NormalizedEvent",
+    "PerformanceAttribution",
+    "Provenance",
+    "PublicSourcePolicy",
+    "RawObservation",
+    "RunContext",
+    "RunOutcome",
+    "SegmentOutcome",
+    "SupportLabel",
+    "Vec3",
+]

@@ -152,7 +152,7 @@ export function App() {
               type="button"
               onClick={() => setMobileNavOpen(true)}
               aria-label="Open navigation menu"
-              className="rl-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E6E8EE] bg-[#F8F9FB] text-[#374151] hover:bg-[#F2F4F7] lg:hidden"
+              className="vk-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E6E8EE] bg-[#F8F9FB] text-[#374151] hover:bg-[#F2F4F7] lg:hidden"
             >
               <Menu className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -182,12 +182,12 @@ export function App() {
                   type="button"
                   onClick={() => setSearchQuery("")}
                   aria-label="Clear search"
-                  className="rl-btn absolute right-2 flex h-7 w-7 items-center justify-center rounded-full text-[#5C6470] hover:bg-[#E6E8EE] hover:text-[#111827]"
+                  className="vk-btn absolute right-2 flex h-7 w-7 items-center justify-center rounded-full text-[#5C6470] hover:bg-[#E6E8EE] hover:text-[#111827]"
                 >
                   <X className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               ) : (
-                <kbd className="rl-keycap pointer-events-none absolute right-2.5 hidden sm:inline-block">
+                <kbd className="vk-keycap pointer-events-none absolute right-2.5 hidden sm:inline-block">
                   ⌘ K
                 </kbd>
               )}
@@ -257,7 +257,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => void runsQ.refetch()}
-                className="rl-btn inline-flex min-h-[30px] items-center gap-1 rounded-full bg-[#9F1239] px-3 py-1 text-xs font-medium text-white hover:bg-[#881337]"
+                className="vk-btn inline-flex min-h-[30px] items-center gap-1 rounded-full bg-[#9F1239] px-3 py-1 text-xs font-medium text-white hover:bg-[#881337]"
               >
                 <RefreshCw className="h-3 w-3" aria-hidden="true" />
                 Retry
@@ -288,13 +288,13 @@ export function App() {
           {!selectedRunId ? (
             <div
               role="status"
-              className="rl-card border-dashed border-[#D5D9E2] p-8 sm:p-10"
+              className="vk-card border-dashed border-[#D5D9E2] p-8 sm:p-10"
             >
               <div className="mx-auto max-w-xl text-center">
                 <h2 className="text-base font-semibold text-[#111827]">
                   No run selected yet
                 </h2>
-                <p className="rl-prose mt-1.5 text-xs leading-relaxed text-[#4B5563]">
+                <p className="vk-prose mt-1.5 text-xs leading-relaxed text-[#4B5563]">
                   Select <strong className="font-semibold text-[#111827]">Seed M1 Baseline Suite</strong>{" "}
                   above to generate the deterministic Trackmania proving circuit, or click{" "}
                   <strong className="font-semibold text-[#111827]">Upload Telemetry</strong> to ingest an
@@ -338,7 +338,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => void projQ.refetch()}
-                className="rl-btn inline-flex min-h-[30px] items-center gap-1 rounded-full bg-[#9F1239] px-3 py-1 text-xs font-medium text-white hover:bg-[#881337]"
+                className="vk-btn inline-flex min-h-[30px] items-center gap-1 rounded-full bg-[#9F1239] px-3 py-1 text-xs font-medium text-white hover:bg-[#881337]"
               >
                 <RefreshCw className="h-3 w-3" aria-hidden="true" />
                 Retry projection

@@ -1,17 +1,17 @@
 """Unit tests for ranked attribution hypotheses, deficit onset, and sample bounds."""
 
-from runlens.adapters.trackmania.adapter import TrackmaniaAdapter
-from runlens.adapters.trackmania.synthetic import (
+from vektor.adapters.trackmania.adapter import TrackmaniaAdapter
+from vektor.adapters.trackmania.synthetic import (
     _build_circuit_spec,
     build_synthetic_circuit_geometry,
     generate_synthetic_suite,
     simulate_synthetic_run,
 )
-from runlens.alignment.segments import compute_segment_outcomes, partition_segments
-from runlens.alignment.spatial import align_run_to_track
-from runlens.attribution.engine import attribute_performance_gaps
-from runlens.coaching.composer import compose_coaching_report
-from runlens.core.schema import AttributionFactor
+from vektor.alignment.segments import compute_segment_outcomes, partition_segments
+from vektor.alignment.spatial import align_run_to_track
+from vektor.attribution.engine import attribute_performance_gaps
+from vektor.coaching.composer import compose_coaching_report
+from vektor.core.schema import AttributionFactor
 
 
 def test_attribution_ranks_overbraking_and_detects_upstream_onset() -> None:

@@ -1,10 +1,10 @@
-# RunLens
+# vektor
 
 Local-first, privacy-preserving gameplay performance attribution and coaching engine.
 
 ## Core Architecture
 
-RunLens separates game-specific signal extraction from a game-agnostic analytical engine using a strict **5-layer canonical schema**:
+vektor separates game-specific signal extraction from a game-agnostic analytical engine using a strict **5-layer canonical schema**:
 
 `RawObservation -> NormalizedEvent -> InferredDecision -> SegmentOutcome -> PerformanceAttribution`
 
@@ -19,19 +19,19 @@ RunLens separates game-specific signal extraction from a game-agnostic analytica
 uv sync --dev
 uv run ruff check src tests
 uv run pytest -v
-uv run runlens demo
+uv run vektor demo
 ```
 
 ## M1-A–D CLI & Openplanet Capture
 
 - **Ingest telemetry (Openplanet JSONL, TMDojo CSV/JSON, TMTAS JSON):**
-  `uv run runlens ingest <path> --player-id local_player [--ref]`
+  `uv run vektor ingest <path> --player-id local_player [--ref]`
 - **Spatially align, attribute deficits, and propose hypotheses:**
-  `uv run runlens analyze <run_id> [--ref <ref_run_id>]`
+  `uv run vektor analyze <run_id> [--ref <ref_run_id>]`
 - **Verify behavioral adherence & empirical improvement on follow-up runs:**
-  `uv run runlens verify <hypothesis_id> --runs <run_id_1> --runs <run_id_2>`
+  `uv run vektor verify <hypothesis_id> --runs <run_id_1> --runs <run_id_2>`
 - **Inspect local history & recurring segment weaknesses:**
-  `uv run runlens history --player-id local_player`
+  `uv run vektor history --player-id local_player`
 - **Fetch public TMX reference metadata & replay under non-ML policy:**
-  `uv run runlens fetch-tmx <track_id>`
-- **Openplanet 60 Hz capture plugin:** Copy [plugins/openplanet_runlens](plugins/openplanet_runlens) to `OpenplanetNext\Plugins\RunLens` to record live runs and spectated ghosts locally to `PluginStorage\RunLens\runs\<map_uid>\<run_id>.jsonl`.
+  `uv run vektor fetch-tmx <track_id>`
+- **Openplanet 60 Hz capture plugin:** Copy [plugins/openplanet_vektor](plugins/openplanet_vektor) to `OpenplanetNext\Plugins\vektor` to record live runs and spectated ghosts locally to `PluginStorage\vektor\runs\<map_uid>\<run_id>.jsonl`.

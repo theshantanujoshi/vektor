@@ -1,6 +1,6 @@
 import { useId, useMemo, useState } from "react";
 import { ArrowDownRight, ArrowUpRight } from "lucide-react";
-import type { AlignedSeriesDTO, TrackSegment } from "../types/runlens";
+import type { AlignedSeriesDTO, TrackSegment } from "../types/vektor";
 import { findNearestGridIndex } from "../hooks/useSyncedProgress";
 
 interface SpatialTelemetryChartsProps {
@@ -235,7 +235,7 @@ export function SpatialTelemetryCharts({
     .slice(1);
 
   return (
-    <section aria-label="Synchronized Spatial Telemetry" className="rl-card flex h-full flex-col p-5">
+    <section aria-label="Synchronized Spatial Telemetry" className="vk-card flex h-full flex-col p-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -291,7 +291,7 @@ export function SpatialTelemetryCharts({
               type="button"
               onClick={() => setPlotMode(mode)}
               aria-pressed={plotMode === mode}
-              className={`rl-btn min-h-[28px] rounded-md px-2.5 py-1 text-xs font-medium ${
+              className={`vk-btn min-h-[28px] rounded-md px-2.5 py-1 text-xs font-medium ${
                 plotMode === mode
                   ? "bg-white text-[#111827] ring-1 ring-[#E6E8EE]"
                   : "text-[#4B5563] hover:text-[#111827]"

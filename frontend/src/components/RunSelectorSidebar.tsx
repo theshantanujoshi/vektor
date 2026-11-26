@@ -10,7 +10,7 @@ import {
   User,
   X,
 } from "lucide-react";
-import type { ComparabilityGroupDTO, RunSummaryDTO } from "../types/runlens";
+import type { ComparabilityGroupDTO, RunSummaryDTO } from "../types/vektor";
 
 export type DashboardSection =
   | "overview"
@@ -36,7 +36,7 @@ interface RunSelectorSidebarProps {
   onCloseMobile?: () => void;
 }
 
-function RunLensMark() {
+function VektorMark() {
   return (
     <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#111827] text-white">
       <svg
@@ -123,10 +123,10 @@ export function RunSelectorSidebar({
     >
       <div className="flex h-16 items-center justify-between border-b border-[#E6E8EE] px-4">
         <div className="flex min-w-0 items-center gap-2.5">
-          <RunLensMark />
+          <VektorMark />
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold tracking-tight text-[#111827]">
-              RunLens
+              vektor
             </div>
             <div className="truncate text-[11px] font-medium text-[#5C6470]">
               M1 Frozen Engine
@@ -138,7 +138,7 @@ export function RunSelectorSidebar({
             type="button"
             onClick={onCloseMobile}
             aria-label="Close navigation menu"
-            className="rl-btn flex h-9 w-9 items-center justify-center rounded-lg text-[#4B5563] hover:bg-[#F4F5F7] lg:hidden"
+            className="vk-btn flex h-9 w-9 items-center justify-center rounded-lg text-[#4B5563] hover:bg-[#F4F5F7] lg:hidden"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -156,7 +156,7 @@ export function RunSelectorSidebar({
                   type="button"
                   onClick={() => handleNavClick(item.id)}
                   aria-current={active ? "page" : undefined}
-                  className={`rl-btn flex min-h-[36px] w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[13px] font-medium ${
+                  className={`vk-btn flex min-h-[36px] w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[13px] font-medium ${
                     active
                       ? "bg-[#F2F4F7] text-[#111827]"
                       : "text-[#4B5563] hover:bg-[#F7F8FA] hover:text-[#111827]"
@@ -251,7 +251,7 @@ export function RunSelectorSidebar({
                       onSelectRun(run.run_id);
                       onCloseMobile?.();
                     }}
-                    className={`rl-btn w-full rounded-[10px] px-2.5 py-2 text-left ${
+                    className={`vk-btn w-full rounded-[10px] px-2.5 py-2 text-left ${
                       active
                         ? "bg-[#EEF1FF] text-[#111827] ring-1 ring-[#4B5CE7]"
                         : "bg-white text-[#4B5563] hover:bg-[#F7F8FA]"

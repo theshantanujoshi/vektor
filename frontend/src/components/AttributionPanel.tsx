@@ -1,5 +1,5 @@
 import { AlertTriangle, CheckCircle2, Play, Sparkles } from "lucide-react";
-import type { CoachingReport, PerformanceAttribution, RunSummaryDTO } from "../types/runlens";
+import type { CoachingReport, PerformanceAttribution, RunSummaryDTO } from "../types/vektor";
 
 interface AttributionPanelProps {
   run: RunSummaryDTO;
@@ -50,7 +50,7 @@ export function AttributionPanel({
   return (
     <section
       aria-label="Ranked performance attribution hypotheses"
-      className="rl-card p-5"
+      className="vk-card p-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E6E8EE] pb-3.5">
         <div>
@@ -81,7 +81,7 @@ export function AttributionPanel({
             type="button"
             onClick={onAnalyze}
             disabled={isAnalyzing}
-            className="rl-btn inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-full bg-[#4B5CE7] px-4 py-2 text-xs font-medium text-white hover:bg-[#3F4FD6] disabled:cursor-not-allowed disabled:opacity-55"
+            className="vk-btn inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-full bg-[#4B5CE7] px-4 py-2 text-xs font-medium text-white hover:bg-[#3F4FD6] disabled:cursor-not-allowed disabled:opacity-55"
           >
             <Play strokeWidth={1.75} className="h-3.5 w-3.5" aria-hidden="true" />
             {isAnalyzing
@@ -196,7 +196,7 @@ export function AttributionPanel({
                     </div>
                   </div>
 
-                  <p className="rl-prose mt-2 max-w-[68ch] text-[13px] leading-relaxed text-[#374151]">
+                  <p className="vk-prose mt-2 max-w-[68ch] text-[13px] leading-relaxed text-[#374151]">
                     {attr.explanation_summary}
                   </p>
 

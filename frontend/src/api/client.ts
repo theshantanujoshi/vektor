@@ -10,7 +10,7 @@ import type {
   RunSummaryDTO,
   SyntheticSeedResponseDTO,
   WeaknessSummaryDTO,
-} from "../types/runlens";
+} from "../types/vektor";
 
 export class ApiClientError extends Error {
   readonly status: number;

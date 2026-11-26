@@ -1,5 +1,5 @@
 import { ArrowUpRight, CornerDownLeft, CornerDownRight, Shuffle } from "lucide-react";
-import type { SegmentOutcome } from "../types/runlens";
+import type { SegmentOutcome } from "../types/vektor";
 
 interface SegmentScorecardsPanelProps {
   outcomes: SegmentOutcome[];
@@ -39,7 +39,7 @@ export function SegmentScorecardsPanel({
   return (
     <section
       aria-label="Segment performance scorecards"
-      className="rl-card p-5"
+      className="vk-card p-5"
     >
       <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
         <div>

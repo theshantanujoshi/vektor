@@ -6,17 +6,17 @@ from pathlib import Path
 
 import numpy as np
 
-from runlens.adapters.trackmania.synthetic import (
+from vektor.adapters.trackmania.synthetic import (
     build_synthetic_circuit_geometry,
     generate_synthetic_suite,
     simulate_synthetic_run,
 )
-from runlens.alignment.segments import compute_segment_outcomes, partition_segments
-from runlens.alignment.spatial import align_run_to_track
-from runlens.coaching.composer import compose_coaching_report
-from runlens.pipeline import analyze_run_against_references
-from runlens.storage.store import LocalRunStore
-from runlens.web.projections import ProjectionService
+from vektor.alignment.segments import compute_segment_outcomes, partition_segments
+from vektor.alignment.spatial import align_run_to_track
+from vektor.coaching.composer import compose_coaching_report
+from vektor.pipeline import analyze_run_against_references
+from vektor.storage.store import LocalRunStore
+from vektor.web.projections import ProjectionService
 
 
 def test_projection_service_matches_m1_math_and_preserves_db(tmp_path: Path) -> None:

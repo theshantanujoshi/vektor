@@ -4,14 +4,14 @@ from pathlib import Path
 
 from typer.testing import CliRunner
 
-from runlens.adapters.trackmania.synthetic import (
+from vektor.adapters.trackmania.synthetic import (
     build_synthetic_circuit_geometry,
     generate_synthetic_suite,
 )
-from runlens.cli import app
-from runlens.core.schema import HypothesisStatus
-from runlens.pipeline import analyze_run_against_references, verify_hypothesis_on_runs
-from runlens.storage.store import LocalRunStore
+from vektor.cli import app
+from vektor.core.schema import HypothesisStatus
+from vektor.pipeline import analyze_run_against_references, verify_hypothesis_on_runs
+from vektor.storage.store import LocalRunStore
 
 
 def test_m1a_pipeline_roundtrip_with_sqlite_and_npz(tmp_path: Path) -> None:

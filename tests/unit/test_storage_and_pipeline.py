@@ -7,13 +7,13 @@ from pathlib import Path
 
 from typer.testing import CliRunner
 
-from runlens.adapters.trackmania.synthetic import (
+from vektor.adapters.trackmania.synthetic import (
     build_synthetic_circuit_geometry,
     generate_synthetic_suite,
     simulate_synthetic_run,
 )
-from runlens.cli import app
-from runlens.core.schema import (
+from vektor.cli import app
+from vektor.core.schema import (
     AttributionFactor,
     CanonicalRun,
     DataSource,
@@ -24,8 +24,8 @@ from runlens.core.schema import (
     RunOutcome,
     Vec3,
 )
-from runlens.pipeline import analyze_run_against_references, verify_hypothesis_on_runs
-from runlens.storage.store import LocalRunStore
+from vektor.pipeline import analyze_run_against_references, verify_hypothesis_on_runs
+from vektor.storage.store import LocalRunStore
 
 
 def test_store_roundtrip_preserves_heading_up_custom_keys_and_per_frame_provenance(
@@ -229,7 +229,7 @@ def test_cli_ingest_analyze_verify_history_roundtrip(tmp_path: Path) -> None:
             )
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    data_dir = tmp_path / "runlens_home"
+    data_dir = tmp_path / "vektor_home"
     ref_file = tmp_path / "ref.jsonl"
     base_file = tmp_path / "base.jsonl"
     _to_jsonl(ref_file, ref_run)

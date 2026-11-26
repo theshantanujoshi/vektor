@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from runlens.core.schema import (
+from vektor.core.schema import (
     AttributionFactor,
     BehaviorPredicate,
     DataSource,

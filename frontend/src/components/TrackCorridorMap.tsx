@@ -3,7 +3,7 @@ import type {
   AlignedSeriesDTO,
   PerformanceAttribution,
   TrackCorridorDTO,
-} from "../types/runlens";
+} from "../types/vektor";
 import { findNearestGridIndex } from "../hooks/useSyncedProgress";
 
 interface TrackCorridorMapProps {
@@ -134,7 +134,7 @@ export function TrackCorridorMap({
   return (
     <section
       aria-label="2D Track Corridor and Valid Racing Lines"
-      className="rl-card flex h-full flex-col p-5"
+      className="vk-card flex h-full flex-col p-5"
     >
       <div>
         <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-[#111827]">

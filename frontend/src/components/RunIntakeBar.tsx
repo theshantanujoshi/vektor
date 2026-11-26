@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { ChevronDown, ChevronUp, FlaskConical, GitBranch, Plus, Upload } from "lucide-react";
 import { ApiClientError } from "../api/client";
 import { useIngestMutation, useSeedSyntheticMutation } from "../api/queries";
-import type { RunSummaryDTO } from "../types/runlens";
+import type { RunSummaryDTO } from "../types/vektor";
 
 interface RunIntakeBarProps {
   activeRun: RunSummaryDTO | null;
@@ -137,7 +137,7 @@ export function RunIntakeBar({
           type="button"
           onClick={handleSeedSuite}
           disabled={seedMut.isPending}
-          className="rl-btn inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-full bg-[#4B5CE7] px-4 py-2 text-[13px] font-medium text-white hover:bg-[#3F4FD6] disabled:cursor-not-allowed disabled:opacity-55"
+          className="vk-btn inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-full bg-[#4B5CE7] px-4 py-2 text-[13px] font-medium text-white hover:bg-[#3F4FD6] disabled:cursor-not-allowed disabled:opacity-55"
         >
           <FlaskConical strokeWidth={1.75} className="h-3.5 w-3.5" aria-hidden="true" />
           {seedMut.isPending ? "Seeding…" : "Seed M1 Baseline Suite"}
@@ -148,7 +148,7 @@ export function RunIntakeBar({
           aria-expanded={uploadOpen}
           aria-controls="telemetry-upload-drawer"
           onClick={() => setUploadOpen((prev) => !prev)}
-          className="rl-btn inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-full border border-[#E6E8EE] bg-[#F2F4F7] px-3.5 py-2 text-[13px] font-medium text-[#111827] hover:bg-[#E7EAF0]"
+          className="vk-btn inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-full border border-[#E6E8EE] bg-[#F2F4F7] px-3.5 py-2 text-[13px] font-medium text-[#111827] hover:bg-[#E7EAF0]"
         >
           <Upload strokeWidth={1.65} className="h-3.5 w-3.5 text-[#4B5563]" aria-hidden="true" />
           <span>Upload Telemetry</span>
@@ -163,7 +163,7 @@ export function RunIntakeBar({
           type="button"
           onClick={() => handleSeedExtra("ref_alt_line")}
           disabled={seedMut.isPending}
-          className="rl-btn inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-full bg-[#F2F4F7] px-3.5 py-2 text-[13px] font-medium text-[#111827] hover:bg-[#E7EAF0] disabled:opacity-50"
+          className="vk-btn inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-full bg-[#F2F4F7] px-3.5 py-2 text-[13px] font-medium text-[#111827] hover:bg-[#E7EAF0] disabled:opacity-50"
         >
           <Plus strokeWidth={1.75} className="h-3.5 w-3.5 text-[#4B5563]" aria-hidden="true" />
           Alt Fast Line Ref
@@ -173,7 +173,7 @@ export function RunIntakeBar({
           type="button"
           onClick={() => handleSeedExtra("route_divergence")}
           disabled={seedMut.isPending}
-          className="rl-btn inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-full bg-[#F2F4F7] px-3.5 py-2 text-[13px] font-medium text-[#111827] hover:bg-[#E7EAF0] disabled:opacity-50"
+          className="vk-btn inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-full bg-[#F2F4F7] px-3.5 py-2 text-[13px] font-medium text-[#111827] hover:bg-[#E7EAF0] disabled:opacity-50"
         >
           <GitBranch strokeWidth={1.65} className="h-3.5 w-3.5 text-[#4B5563]" aria-hidden="true" />
           Corridor Exit Run
@@ -184,7 +184,7 @@ export function RunIntakeBar({
         <form
           id="telemetry-upload-drawer"
           onSubmit={handleUpload}
-          className="rl-card grid grid-cols-1 gap-3.5 p-4 sm:grid-cols-2 lg:grid-cols-6"
+          className="vk-card grid grid-cols-1 gap-3.5 p-4 sm:grid-cols-2 lg:grid-cols-6"
         >
           <div className="sm:col-span-2">
             <label
@@ -255,7 +255,7 @@ export function RunIntakeBar({
             <button
               type="submit"
               disabled={!selectedFile || ingestMut.isPending}
-              className="rl-btn inline-flex min-h-[36px] items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-[#111827] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#1F2937] disabled:cursor-not-allowed disabled:opacity-45"
+              className="vk-btn inline-flex min-h-[36px] items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-[#111827] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#1F2937] disabled:cursor-not-allowed disabled:opacity-45"
             >
               <Upload strokeWidth={1.75} className="h-3.5 w-3.5" aria-hidden="true" />
               {ingestMut.isPending ? "Ingesting…" : "Ingest Telemetry"}

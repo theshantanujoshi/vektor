@@ -7,10 +7,10 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from runlens.adapters.trackmania.synthetic import generate_synthetic_suite
-from runlens.core.schema import DataSource, Provenance, PublicSourcePolicy, RunContext
-from runlens.storage.store import LocalRunStore
-from runlens.web.app import create_app
+from vektor.adapters.trackmania.synthetic import generate_synthetic_suite
+from vektor.core.schema import DataSource, Provenance, PublicSourcePolicy, RunContext
+from vektor.storage.store import LocalRunStore
+from vektor.web.app import create_app
 
 
 def _sample_openplanet_jsonl(map_uid: str = "UID_WEB_01", run_id: str = "web_op_1") -> bytes:
@@ -134,7 +134,7 @@ def test_web_api_error_envelopes_and_spa_fallback(tmp_path: Path) -> None:
     store = LocalRunStore(tmp_path / "store")
     static_dir = tmp_path / "static"
     static_dir.mkdir()
-    (static_dir / "index.html").write_text("<html><body>RunLens UI</body></html>", encoding="utf-8")
+    (static_dir / "index.html").write_text("<html><body>vektor UI</body></html>", encoding="utf-8")
 
     # Seed incompatible comparability_key runs to verify 409/422 errors cleanly.
     suite = generate_synthetic_suite()
@@ -175,7 +175,7 @@ def test_web_api_error_envelopes_and_spa_fallback(tmp_path: Path) -> None:
     # SPA serves index.html on root and client-side paths.
     spa_resp = client.get("/runs/some-id")
     assert spa_resp.status_code == 200
-    assert "RunLens UI" in spa_resp.text
+    assert "vektor UI" in spa_resp.text
 
     # 409 when no comparable refs exist; 422 when explicitly referencing incompatible TAS run.
     no_ref = client.post(f"/api/runs/{p_run.run_id}/analyze", json={})  # type: ignore[union-attr]
