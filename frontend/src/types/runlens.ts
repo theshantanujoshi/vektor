@@ -1,0 +1,335 @@
+export interface Provenance {
+  source:
+    | "game_telemetry"
+    | "replay_file"
+    | "map_geometry"
+    | "manual_import"
+    | "public_api"
+    | "derived"
+    | "inferred";
+  adapter_id: string;
+  adapter_version: string;
+  confidence: number;
+  evidence_refs: string[];
+  note: string | null;
+}
+
+export interface PublicSourcePolicy {
+  origin_url: string;
+  retrieved_at: string;
+  license_name: string;
+  allowed_uses: string[];
+  ml_training_allowed: boolean;
+}
+
+export interface RunSummaryDTO {
+  run_id: string;
+  player_id: string;
+  created_at: string;
+  comparability_key: string;
+  game: string;
+  map_or_seed: string;
+  map_name: string | null;
+  ruleset: string;
+  patch: string | null;
+  is_reference: boolean;
+  total_time_ms: number;
+  valid_run: boolean;
+  completed: boolean;
+  respawn_count: number;
+  observation_count: number;
+  event_count: number;
+  decision_count: number;
+  has_attributions: boolean;
+  public_policy: PublicSourcePolicy | null;
+}
+
+export interface ComparabilityGroupDTO {
+  comparability_key: string;
+  game: string;
+  map_or_seed: string;
+  map_name: string | null;
+  ruleset: string;
+  patch: string | null;
+  player_run_count: number;
+  reference_run_count: number;
+}
+
+export interface RunContext {
+  game: string;
+  game_version: string;
+  platform: string;
+  category: string;
+  ruleset: string;
+  map_or_seed: string;
+  map_name: string | null;
+  difficulty: string | null;
+  mod_state: string;
+  patch: string | null;
+  timing_method: string;
+  is_reference: boolean;
+  source_license: string | null;
+  public_policy: PublicSourcePolicy | null;
+}
+
+export interface NormalizedEvent {
+  event_id: string;
+  run_id: string;
+  t_start_ms: number;
+  t_end_ms: number;
+  s_start_m: number | null;
+  s_end_m: number | null;
+  event_type: string;
+  attributes: Record<string, string | number | boolean>;
+  provenance: Provenance;
+}
+
+export interface InferredDecision {
+  decision_id: string;
+  run_id: string;
+  segment_id: string;
+  t_start_ms: number;
+  t_end_ms: number;
+  s_start_m: number;
+  s_end_m: number;
+  decision_type: "braking_decision" | "line_decision" | "throttle_decision";
+  label: string;
+  parameters: Record<string, string | number>;
+  provenance: Provenance;
+}
+
+export interface RunOutcome {
+  run_id: string;
+  total_time_ms: number;
+  completed: boolean;
+  respawn_count: number;
+  valid_run: boolean;
+  segment_outcomes: SegmentOutcome[];
+}
+
+export interface RunDetailDTO {
+  run: RunSummaryDTO;
+  context: RunContext;
+  events: NormalizedEvent[];
+  decisions: InferredDecision[];
+  outcome: RunOutcome;
+}
+
+export interface RunListResponseDTO {
+  runs: RunSummaryDTO[];
+  comparability_groups: ComparabilityGroupDTO[];
+}
+
+export interface TrackSegment {
+  segment_id: string;
+  index: number;
+  kind: "straight" | "corner" | "chicane";
+  s_start_m: number;
+  s_end_m: number;
+  peak_curvature: number;
+  turn_direction: "left" | "right" | "mixed" | "none";
+  dominant_surface: string;
+}
+
+export interface SegmentOutcome {
+  outcome_id: string;
+  run_id: string;
+  segment_id: string;
+  segment_kind: string;
+  s_start_m: number;
+  s_end_m: number;
+  elapsed_ms: number;
+  entry_speed_kmh: number;
+  min_speed_kmh: number;
+  exit_speed_kmh: number;
+  path_length_m: number;
+  mean_abs_lateral_offset_m: number;
+  incident_count: number;
+  valid_segment: boolean;
+  metrics: Record<string, number>;
+  provenance: Provenance;
+}
+
+export interface RouteDivergenceInterval {
+  s_start_m: number;
+  s_end_m: number;
+  t_start_ms: number;
+  t_end_ms: number;
+  max_radial_offset_m: number;
+}
+
+export interface ReferenceLineDTO {
+  line_id: string;
+  run_ids: string[];
+  points_xz: [number, number][];
+  speed_kmh: number[];
+  total_time_ms: number;
+}
+
+export interface TrackCorridorDTO {
+  map_or_seed: string;
+  comparability_key: string;
+  total_length_m: number;
+  s_grid_m: number[];
+  centerline_xz: [number, number][];
+  left_boundary_xz: [number, number][];
+  right_boundary_xz: [number, number][];
+  surfaces: string[];
+  valid_lines: ReferenceLineDTO[];
+  segments: TrackSegment[];
+  provenance: Provenance;
+}
+
+export interface AlignedSeriesDTO {
+  run_id: string;
+  matched_line_id: string;
+  s_grid_m: number[];
+  player_xz: [number, number][];
+  cum_delta_ms: number[];
+  speed_delta_kmh: number[];
+  player_speed_kmh: number[];
+  ref_speed_kmh: number[];
+  lateral_offset_vs_track_m: number[];
+  lateral_offset_vs_line_m: number[];
+  pace_delta_ms_per_m: number[];
+  steer: number[];
+  throttle: number[];
+  brake: number[];
+  alignment_rms_error_m: number;
+  covered_s_max_m: number;
+  coverage_ratio: number;
+  completed_track: boolean;
+  route_divergences: RouteDivergenceInterval[];
+}
+
+export interface PerformanceAttribution {
+  attribution_id: string;
+  target_run_id: string;
+  reference_run_ids: string[];
+  comparability_key: string;
+  segment_id: string;
+  rank: number;
+  support_label: "most_supported_explanation" | "plausible_alternative" | "low_confidence_signal";
+  deficit_ms_low: number;
+  deficit_ms_median: number;
+  deficit_ms_high: number;
+  onset_s_m: number;
+  onset_offset_before_segment_m: number;
+  primary_factor: string;
+  alternative_factors: string[];
+  sample_size_refs: number;
+  sample_size_player_history: number;
+  evidence_metrics: Record<string, number>;
+  explanation_summary: string;
+  provenance: Provenance;
+}
+
+export interface BehaviorPredicate {
+  metric_key: string;
+  operator: "le" | "ge" | "between" | "delta_le";
+  target_low: number;
+  target_high: number | null;
+  baseline_value: number;
+  unit: string;
+}
+
+export type HypothesisStatus =
+  | "proposed"
+  | "testing"
+  | "supported"
+  | "refuted"
+  | "not_executed"
+  | "inconclusive";
+
+export interface CoachingHypothesis {
+  hypothesis_id: string;
+  comparability_key: string;
+  segment_id: string;
+  attribution_id: string;
+  statement: string;
+  expected_gain_ms_low: number;
+  expected_gain_ms_high: number;
+  target_predicates: BehaviorPredicate[];
+  recommended_drill: string;
+  status: HypothesisStatus;
+  baseline_run_ids: string[];
+  followup_run_ids: string[];
+  track_snapshot_id: string | null;
+  evaluation_summary: Record<string, number | string | boolean>;
+  provenance: Provenance;
+}
+
+export interface TrainingDrill {
+  priority: number;
+  segment_id: string;
+  focus_factor: string;
+  target_metrics: string[];
+  estimated_gain_ms_range: [number, number];
+  instruction: string;
+}
+
+export interface CoachingReport {
+  report_id: string;
+  player_run_id: string;
+  reference_run_ids: string[];
+  comparability_key: string;
+  total_deficit_ms: number;
+  attributions: PerformanceAttribution[];
+  hypotheses: CoachingHypothesis[];
+  training_plan: TrainingDrill[];
+  summary_markdown: string;
+}
+
+export interface RunProjectionDTO {
+  run: RunSummaryDTO;
+  track: TrackCorridorDTO | null;
+  aligned: AlignedSeriesDTO | null;
+  segment_outcomes: SegmentOutcome[];
+  attributions: PerformanceAttribution[];
+  hypotheses: CoachingHypothesis[];
+  report: CoachingReport | null;
+}
+
+export interface AnalysisResultDTO {
+  report: CoachingReport;
+  attributions: PerformanceAttribution[];
+  hypotheses: CoachingHypothesis[];
+  snapshot_id: string;
+}
+
+export interface SyntheticSeedResponseDTO {
+  scenario: string;
+  comparability_key: string;
+  created_runs: RunSummaryDTO[];
+  track_seeded: boolean;
+}
+
+export interface WeaknessItemDTO {
+  key: string;
+  segment_id: string;
+  primary_factor: string;
+  count: number;
+  total_median_deficit_ms: number;
+  latest_confidence: number;
+}
+
+export interface WeaknessSummaryDTO {
+  player_id: string;
+  comparability_key: string;
+  items: WeaknessItemDTO[];
+}
+
+export interface ApiErrorBody {
+  error: {
+    code: string;
+    message: string;
+    details?: Record<string, unknown>;
+  };
+}
+
+export interface HealthDTO {
+  status: "ok";
+  data_dir: string;
+  spa_built: boolean;
+  supported_games: string[];
+}

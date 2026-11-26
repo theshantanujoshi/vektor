@@ -259,3 +259,29 @@ def fetch_tmx(
         )
     except ValueError as exc:
         console.print(f"GBX header inspection skipped: {exc}")
+
+
+@app.command()
+def ui(
+    host: Annotated[str, typer.Option(help="Local bind host.")] = "127.0.0.1",
+    port: Annotated[int, typer.Option(help="Local HTTP port.")] = 8420,
+    data_dir: Annotated[
+        Path | None, typer.Option("--data-dir", help="Override RUNLENS_HOME directory.")
+    ] = None,
+    open_browser: Annotated[
+        bool, typer.Option("--open/--no-open", help="Open browser automatically on startup.")
+    ] = True,
+    reload: Annotated[
+        bool, typer.Option("--reload", help="Enable auto-reload for API development.")
+    ] = False,
+) -> None:
+    """Launch the local RunLens web dashboard and API server."""
+    from runlens.web.server import run_ui_server
+
+    run_ui_server(
+        host=host,
+        port=port,
+        data_dir=data_dir,
+        open_browser=open_browser,
+        reload=reload,
+    )

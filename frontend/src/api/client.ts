@@ -1,0 +1,165 @@
+import type {
+  AnalysisResultDTO,
+  ApiErrorBody,
+  CoachingHypothesis,
+  HealthDTO,
+  PublicSourcePolicy,
+  RunDetailDTO,
+  RunListResponseDTO,
+  RunProjectionDTO,
+  RunSummaryDTO,
+  SyntheticSeedResponseDTO,
+  WeaknessSummaryDTO,
+} from "../types/runlens";
+
+export class ApiClientError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly details?: Record<string, unknown>;
+
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    details?: Record<string, unknown>,
+  ) {
+    super(message);
+    this.name = "ApiClientError";
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, init);
+  if (!response.ok) {
+    let code = `HTTP_${response.status}`;
+    let message = response.statusText || "Request failed";
+    let details: Record<string, unknown> | undefined;
+    try {
+      const parsed = (await response.json()) as Partial<ApiErrorBody>;
+      if (parsed.error) {
+        code = parsed.error.code;
+        message = parsed.error.message;
+        details = parsed.error.details;
+      }
+    } catch {
+      // Preserve HTTP status fallback if body is non-JSON.
+    }
+    throw new ApiClientError(response.status, code, message, details);
+  }
+  return (await response.json()) as T;
+}
+
+export function fetchHealth(): Promise<HealthDTO> {
+  return requestJson<HealthDTO>("/api/health");
+}
+
+export function fetchRuns(comparabilityKey?: string): Promise<RunListResponseDTO> {
+  const params = new URLSearchParams();
+  if (comparabilityKey) params.set("comparability_key", comparabilityKey);
+  const qs = params.toString();
+  return requestJson<RunListResponseDTO>(qs ? `/api/runs?${qs}` : "/api/runs");
+}
+
+export function fetchRunDetail(runId: string): Promise<RunDetailDTO> {
+  return requestJson<RunDetailDTO>(`/api/runs/${encodeURIComponent(runId)}`);
+}
+
+export function fetchRunProjection(
+  runId: string,
+  stepM = 1,
+): Promise<RunProjectionDTO> {
+  const params = new URLSearchParams({ step_m: String(stepM) });
+  return requestJson<RunProjectionDTO>(
+    `/api/runs/${encodeURIComponent(runId)}/projection?${params.toString()}`,
+  );
+}
+
+export function ingestTelemetry(form: {
+  file: File;
+  playerId: string;
+  isReference: boolean;
+  mapUid?: string;
+  ruleset?: string;
+  patch?: string;
+}): Promise<RunSummaryDTO> {
+  const body = new FormData();
+  body.append("file", form.file);
+  body.append("player_id", form.playerId || "local_player");
+  body.append("is_reference", String(form.isReference));
+  if (form.mapUid?.trim()) body.append("map_uid", form.mapUid.trim());
+  if (form.ruleset?.trim()) body.append("ruleset", form.ruleset.trim());
+  if (form.patch?.trim()) body.append("patch", form.patch.trim());
+  return requestJson<RunSummaryDTO>("/api/runs/ingest", { method: "POST", body });
+}
+
+export function seedSyntheticScenario(
+  scenario:
+    | "baseline_suite"
+    | "ref_alt_line"
+    | "followup_complied"
+    | "followup_not_executed"
+    | "followup_refuted_line"
+    | "route_divergence",
+  seed?: number,
+): Promise<SyntheticSeedResponseDTO> {
+  return requestJson<SyntheticSeedResponseDTO>("/api/runs/synthetic-seed", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ scenario, seed: seed ?? null }),
+  });
+}
+
+export function analyzeRun(
+  runId: string,
+  referenceRunIds?: string[],
+): Promise<AnalysisResultDTO> {
+  return requestJson<AnalysisResultDTO>(
+    `/api/runs/${encodeURIComponent(runId)}/analyze`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reference_run_ids: referenceRunIds ?? null }),
+    },
+  );
+}
+
+export function fetchHypotheses(
+  comparabilityKey?: string,
+): Promise<CoachingHypothesis[]> {
+  const qs = comparabilityKey
+    ? `?comparability_key=${encodeURIComponent(comparabilityKey)}`
+    : "";
+  return requestJson<CoachingHypothesis[]>(`/api/hypotheses${qs}`);
+}
+
+export function verifyHypothesis(
+  hypothesisId: string,
+  followupRunIds: string[],
+): Promise<CoachingHypothesis> {
+  return requestJson<CoachingHypothesis>(
+    `/api/hypotheses/${encodeURIComponent(hypothesisId)}/verify`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ followup_run_ids: followupRunIds }),
+    },
+  );
+}
+
+export function fetchWeaknesses(
+  comparabilityKey: string,
+  playerId = "local_player",
+): Promise<WeaknessSummaryDTO> {
+  const params = new URLSearchParams({
+    comparability_key: comparabilityKey,
+    player_id: playerId,
+  });
+  return requestJson<WeaknessSummaryDTO>(`/api/history/weaknesses?${params.toString()}`);
+}
+
+export function fetchPublicSources(): Promise<PublicSourcePolicy[]> {
+  return requestJson<PublicSourcePolicy[]>("/api/public-sources");
+}
