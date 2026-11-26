@@ -27,10 +27,10 @@ export function useRuns(comparabilityKey?: string) {
   });
 }
 
-export function useProjection(runId: string | null) {
+export function useProjection(runId: string | null, stepM = 1) {
   return useQuery({
-    queryKey: ["projection", runId],
-    queryFn: () => fetchRunProjection(runId!),
+    queryKey: ["projection", runId, stepM],
+    queryFn: () => fetchRunProjection(runId!, stepM),
     enabled: Boolean(runId),
   });
 }

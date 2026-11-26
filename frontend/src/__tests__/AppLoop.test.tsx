@@ -350,5 +350,22 @@ describe("App full 7-step UI loop", () => {
 
     await user.click(screen.getByRole("button", { name: /Verify Hypothesis/i }));
     await waitFor(() => expect(screen.getByText("SUPPORTED")).toBeInTheDocument());
+
+    // Exercise telemetry view mode switching and expandable upload drawer.
+    await user.click(screen.getByRole("button", { name: /^Speed$/ }));
+    expect(screen.getByRole("button", { name: /^Speed$/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await user.click(screen.getByRole("button", { name: /^All$/ }));
+
+    await user.click(screen.getByRole("button", { name: /Upload Telemetry/i }));
+    expect(screen.getByLabelText(/Telemetry file/i)).toBeInTheDocument();
+
+    // Exercise sidebar view isolation and return to overview.
+    await user.click(screen.getByRole("button", { name: /^Hypotheses/i }));
+    expect(screen.getByText("Show all overview cards")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Show all overview cards" }));
+    expect(screen.getByRole("img", { name: /2D Track corridor/i })).toBeInTheDocument();
   });
 });

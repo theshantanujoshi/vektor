@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Activity, AlertTriangle } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { AlertTriangle, Database, Menu, RefreshCw, Search, X } from "lucide-react";
 import { ApiClientError } from "./api/client";
 import {
   useAnalyzeMutation,
@@ -12,16 +12,29 @@ import {
 import { AttributionPanel } from "./components/AttributionPanel";
 import { HypothesisWorkbench } from "./components/HypothesisWorkbench";
 import { RunIntakeBar } from "./components/RunIntakeBar";
-import { RunSelectorSidebar } from "./components/RunSelectorSidebar";
+import { RunSelectorSidebar, type DashboardSection } from "./components/RunSelectorSidebar";
 import { SegmentScorecardsPanel } from "./components/SegmentScorecardsPanel";
 import { SpatialTelemetryCharts } from "./components/SpatialTelemetryCharts";
 import { TrackCorridorMap } from "./components/TrackCorridorMap";
 import { WeaknessHistoryPanel } from "./components/WeaknessHistoryPanel";
 import { useSyncedProgress } from "./hooks/useSyncedProgress";
 
+const SECTION_LABELS: Record<DashboardSection, string> = {
+  overview: "Overview",
+  telemetry: "Corridor & Telemetry",
+  attributions: "Attributions & Scorecards",
+  hypotheses: "Hypotheses & Verification",
+  history: "History & Licensing",
+};
+
 export function App() {
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [selectedCompKey, setSelectedCompKey] = useState<string | null>(null);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [activeSection, setActiveSection] = useState<DashboardSection>("overview");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [stepM, setStepM] = useState(1);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
 
@@ -34,15 +47,31 @@ export function App() {
 
   useEffect(() => {
     if (!selectedRunId && runs.length > 0) {
-      const firstPlayer = runs.find((r) => !r.is_reference) ?? runs[0];
-      setSelectedRunId(firstPlayer.run_id);
+      const preferred =
+        runs.find((r) => !r.is_reference && r.has_attributions) ??
+        runs.find((r) => !r.is_reference) ??
+        runs[0];
+      setSelectedRunId(preferred.run_id);
     }
   }, [runs, selectedRunId]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      } else if (e.key === "Escape" && mobileNavOpen) {
+        setMobileNavOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mobileNavOpen]);
 
   const activeRun = runs.find((r) => r.run_id === selectedRunId) ?? null;
   const activeCompKey = activeRun?.comparability_key ?? selectedCompKey ?? undefined;
 
-  const projQ = useProjection(selectedRunId);
+  const projQ = useProjection(selectedRunId, stepM);
   const weaknessesQ = useWeaknesses(activeCompKey, activeRun?.player_id ?? "local_player");
   const publicQ = usePublicSources();
   const analyzeMut = useAnalyzeMutation();
@@ -68,108 +97,274 @@ export function App() {
       )
     : [];
 
+  const projection = projQ.data;
+  const orderBySegment = new Map(
+    (projection?.attributions ?? []).map((a, idx) => [a.segment_id, idx]),
+  );
+  const orderedHypotheses = [...(projection?.hypotheses ?? [])].sort((a, b) => {
+    const rankA = orderBySegment.get(a.segment_id) ?? Number.MAX_SAFE_INTEGER;
+    const rankB = orderBySegment.get(b.segment_id) ?? Number.MAX_SAFE_INTEGER;
+    return rankA - rankB;
+  });
+  const showTelemetry = activeSection === "overview" || activeSection === "telemetry";
+  const showScorecards =
+    activeSection === "overview" ||
+    activeSection === "telemetry" ||
+    activeSection === "attributions";
+  const showAttributions = activeSection === "overview" || activeSection === "attributions";
+  const showHypotheses = activeSection === "overview" || activeSection === "hypotheses";
+  const showHistory = activeSection === "overview" || activeSection === "history";
+
   return (
-    <div className="flex min-h-screen flex-col bg-[#0b0f14] text-slate-100">
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-[#0f151e] px-4 py-2.5">
-        <div className="flex items-center gap-2.5">
-          <Activity className="h-5 w-5 text-sky-400" aria-hidden="true" />
-          <h1 className="text-base font-semibold tracking-tight text-slate-100">RunLens</h1>
-          <span className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono text-[11px] text-slate-300">
-            M1 Frozen Core • Local Projection UI
-          </span>
-        </div>
-        <div className="flex items-center gap-3 font-mono text-xs text-slate-400">
-          {healthQ.data && <span>store: {healthQ.data.data_dir}</span>}
-          {activeCompKey && (
-            <span className="rounded bg-slate-800 px-2 py-0.5 text-slate-200">
-              key: {activeCompKey.slice(0, 10)}
-            </span>
-          )}
-        </div>
-      </header>
-
-      <RunIntakeBar
-        onSelectRun={(runId) => {
-          setAnalyzeError(null);
-          setSelectedRunId(runId);
-        }}
-        onError={setBannerError}
-      />
-
-      {bannerError && (
+    <div className="flex min-h-[100dvh] bg-[#FBFBFC] text-[#111827]">
+      {mobileNavOpen && (
         <div
-          role="alert"
-          className="mx-4 mt-3 flex items-center gap-2 rounded border border-rose-700 bg-rose-950/60 px-3 py-2 text-xs text-rose-200"
-        >
-          <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>{bannerError}</span>
-        </div>
+          aria-hidden="true"
+          onClick={() => setMobileNavOpen(false)}
+          className="fixed inset-0 z-30 bg-[#111827]/25 lg:hidden"
+        />
       )}
 
-      <div className="flex flex-1 flex-col lg:flex-row">
-        <RunSelectorSidebar
-          runs={runs}
-          groups={groups}
-          selectedCompKey={selectedCompKey}
-          onSelectCompKey={setSelectedCompKey}
-          selectedRunId={selectedRunId}
-          onSelectRun={(id) => {
-            setAnalyzeError(null);
-            setSelectedRunId(id);
-          }}
-          isLoading={runsQ.isLoading}
-        />
+      <RunSelectorSidebar
+        runs={runs}
+        groups={groups}
+        selectedCompKey={selectedCompKey}
+        onSelectCompKey={setSelectedCompKey}
+        selectedRunId={selectedRunId}
+        onSelectRun={(id) => {
+          setAnalyzeError(null);
+          setSelectedRunId(id);
+        }}
+        activeSection={activeSection}
+        onSelectSection={setActiveSection}
+        attributionCount={projection?.attributions.length ?? 0}
+        hypothesisCount={projection?.hypotheses.length ?? 0}
+        searchQuery={searchQuery}
+        isLoading={runsQ.isLoading}
+        mobileOpen={mobileNavOpen}
+        onCloseMobile={() => setMobileNavOpen(false)}
+      />
 
-        <main className="flex-1 space-y-4 overflow-y-auto p-4">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex h-16 items-center justify-between gap-3 border-b border-[#E6E8EE] bg-white px-4 sm:px-6 lg:px-8">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              aria-label="Open navigation menu"
+              className="rl-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E6E8EE] bg-[#F8F9FB] text-[#374151] hover:bg-[#F2F4F7] lg:hidden"
+            >
+              <Menu className="h-4 w-4" aria-hidden="true" />
+            </button>
+
+            <div className="relative flex w-full max-w-md items-center">
+              <Search
+                strokeWidth={1.65}
+                className="pointer-events-none absolute left-3 h-4 w-4 text-[#5C6470]"
+                aria-hidden="true"
+              />
+              <label htmlFor="global-search" className="sr-only">
+                Search runs, maps, or drivers
+              </label>
+              <input
+                id="global-search"
+                ref={searchInputRef}
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search runs, maps, or player ID…"
+                className={`w-full rounded-full border border-[#E6E8EE] bg-[#F8F9FB] py-1.5 pl-9 text-base text-[#111827] placeholder:text-[#5C6470] focus:border-[#4B5CE7] focus:bg-white sm:text-[13px] ${
+                  searchQuery ? "pr-10" : "pr-4 sm:pr-14"
+                }`}
+              />
+              {searchQuery ? (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  aria-label="Clear search"
+                  className="rl-btn absolute right-2 flex h-7 w-7 items-center justify-center rounded-full text-[#5C6470] hover:bg-[#E6E8EE] hover:text-[#111827]"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              ) : (
+                <kbd className="rl-keycap pointer-events-none absolute right-2.5 hidden sm:inline-block">
+                  ⌘ K
+                </kbd>
+              )}
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2 text-xs text-[#4B5563]">
+            {activeCompKey && (
+              <span className="hidden rounded-full border border-[#E6E8EE] bg-[#F8F9FB] px-2.5 py-1 font-mono text-[11px] font-medium text-[#374151] sm:inline-block">
+                key: {activeCompKey.slice(0, 10)}
+              </span>
+            )}
+            {healthQ.data && (
+              <span
+                title={healthQ.data.data_dir}
+                className="hidden max-w-[14rem] items-center gap-1.5 truncate rounded-full border border-[#E6E8EE] bg-[#F8F9FB] px-3 py-1 font-mono text-[11px] font-medium text-[#374151] md:inline-flex"
+              >
+                <Database className="h-3 w-3 shrink-0 text-[#4B5CE7]" aria-hidden="true" />
+                <span className="truncate">store: {healthQ.data.data_dir}</span>
+              </span>
+            )}
+          </div>
+        </header>
+
+        <main className="mx-auto w-full max-w-[1360px] flex-1 space-y-5 px-4 py-6 sm:px-6 lg:px-8">
+          <RunIntakeBar
+            activeRun={activeRun}
+            totalRuns={runs.length}
+            stepM={stepM}
+            onChangeStepM={setStepM}
+            onSelectRun={(runId) => {
+              setAnalyzeError(null);
+              setSelectedRunId(runId);
+            }}
+            onError={setBannerError}
+          />
+
+          {activeSection !== "overview" && (
+            <div className="flex items-center justify-between rounded-[10px] border border-[#E6E8EE] bg-white px-3.5 py-2 text-xs">
+              <span className="text-[#4B5563]">
+                View: <strong className="text-[#111827]">{SECTION_LABELS[activeSection]}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => setActiveSection("overview")}
+                className="font-medium text-[#4B5CE7] hover:underline"
+              >
+                Show all overview cards
+              </button>
+            </div>
+          )}
+
+          {runsQ.error && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[#FECDD3] bg-[#FFF1F2] px-4 py-3 text-xs text-[#9F1239]"
+            >
+              <span className="flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>
+                  Failed to load local run inventory:{" "}
+                  {runsQ.error instanceof ApiClientError
+                    ? `${runsQ.error.code}: ${runsQ.error.message}`
+                    : String(runsQ.error)}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => void runsQ.refetch()}
+                className="rl-btn inline-flex min-h-[30px] items-center gap-1 rounded-full bg-[#9F1239] px-3 py-1 text-xs font-medium text-white hover:bg-[#881337]"
+              >
+                <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                Retry
+              </button>
+            </div>
+          )}
+
+          {bannerError && (
+            <div
+              role="alert"
+              className="flex items-center justify-between gap-3 rounded-[10px] border border-[#FECDD3] bg-[#FFF1F2] px-3.5 py-2.5 text-xs text-[#9F1239]"
+            >
+              <span className="flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{bannerError}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setBannerError(null)}
+                aria-label="Dismiss alert"
+                className="flex h-7 w-7 items-center justify-center rounded hover:bg-[#FFE4E6]"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
           {!selectedRunId ? (
             <div
               role="status"
-              className="rounded border border-dashed border-slate-700 bg-[#10161f] p-10 text-center"
+              className="rl-card border-dashed border-[#D5D9E2] p-8 sm:p-10"
             >
-              <h2 className="text-sm font-semibold text-slate-200">
-                No run selected yet
-              </h2>
-              <p className="mt-1 text-xs text-slate-400">
-                Upload an Openplanet JSONL / TMDojo CSV/JSON file or click{" "}
-                <strong className="text-emerald-300">Seed M1 Baseline Suite</strong> to walk
-                through ingest, spatial analysis, attribution, and hypothesis verification.
-              </p>
+              <div className="mx-auto max-w-xl text-center">
+                <h2 className="text-base font-semibold text-[#111827]">
+                  No run selected yet
+                </h2>
+                <p className="rl-prose mt-1.5 text-xs leading-relaxed text-[#4B5563]">
+                  Select <strong className="font-semibold text-[#111827]">Seed M1 Baseline Suite</strong>{" "}
+                  above to generate the deterministic Trackmania proving circuit, or click{" "}
+                  <strong className="font-semibold text-[#111827]">Upload Telemetry</strong> to ingest an
+                  Openplanet JSONL or TMDojo CSV/JSON capture.
+                </p>
+                {/* Hairline workflow steps strip (no nested bordered boxes) */}
+                <div className="mt-6 grid grid-cols-2 gap-4 border-t border-[#E6E8EE] pt-5 text-left sm:grid-cols-4">
+                  {[
+                    ["1. Ingest", "Canonical 60 Hz schema"],
+                    ["2. Analyze", "Arc-length track alignment"],
+                    ["3. Diagnose", "Ranked causal attributions"],
+                    ["4. Verify", "Empirical 95% noise gate"],
+                  ].map(([title, desc]) => (
+                    <div key={title}>
+                      <div className="text-xs font-semibold text-[#111827]">{title}</div>
+                      <div className="mt-0.5 text-[11px] text-[#5C6470]">{desc}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
           ) : projQ.isLoading ? (
-            <div className="space-y-3" aria-busy="true" aria-label="Loading spatial projection">
-              <div className="h-64 animate-pulse rounded bg-slate-800/60" />
-              <div className="h-48 animate-pulse rounded bg-slate-800/60" />
+            <div className="space-y-4" aria-busy="true" aria-label="Loading spatial projection">
+              <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+                <div className="h-[380px] animate-pulse rounded-[14px] border border-[#E6E8EE] bg-[#F4F5F7] xl:col-span-7" />
+                <div className="h-[380px] animate-pulse rounded-[14px] border border-[#E6E8EE] bg-[#F4F5F7] xl:col-span-5" />
+              </div>
+              <div className="h-52 animate-pulse rounded-[14px] border border-[#E6E8EE] bg-[#F4F5F7]" />
             </div>
           ) : projQ.error ? (
             <div
               role="alert"
-              className="rounded border border-rose-700 bg-rose-950/50 p-4 text-xs text-rose-200"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[#FECDD3] bg-[#FFF1F2] p-4 text-xs text-[#9F1239]"
             >
-              Failed to project run:{" "}
-              {projQ.error instanceof ApiClientError
-                ? `${projQ.error.code}: ${projQ.error.message}`
-                : String(projQ.error)}
+              <span>
+                Failed to project run:{" "}
+                {projQ.error instanceof ApiClientError
+                  ? `${projQ.error.code}: ${projQ.error.message}`
+                  : String(projQ.error)}
+              </span>
+              <button
+                type="button"
+                onClick={() => void projQ.refetch()}
+                className="rl-btn inline-flex min-h-[30px] items-center gap-1 rounded-full bg-[#9F1239] px-3 py-1 text-xs font-medium text-white hover:bg-[#881337]"
+              >
+                <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                Retry projection
+              </button>
             </div>
-          ) : projQ.data ? (
+          ) : projection ? (
             <>
-              {projQ.data.track && (
+              {!projection.track && showTelemetry && (
+                <div
+                  role="status"
+                  className="rounded-[12px] border border-[#FDE68A] bg-[#FFFBEB] p-3.5 text-xs text-[#92400E]"
+                >
+                  No comparable reference runs found for comparability key{" "}
+                  <span className="font-mono font-semibold">{projection.run.comparability_key}</span>.
+                  Ingest at least one reference run on this map/ruleset to align and visualize
+                  trajectories.
+                </div>
+              )}
+
+              {projection.track && showTelemetry && (
                 <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-                  <div className="xl:col-span-5">
-                    <TrackCorridorMap
-                      track={projQ.data.track}
-                      aligned={projQ.data.aligned}
-                      attributions={projQ.data.attributions}
-                      hoveredS={hoveredS}
-                      onHoverS={setHoveredS}
-                      selectedSegmentId={selectedSegmentId}
-                      onSelectSegment={toggleSegment}
-                    />
-                  </div>
                   <div className="xl:col-span-7">
-                    {projQ.data.aligned && (
+                    {projection.aligned && (
                       <SpatialTelemetryCharts
-                        aligned={projQ.data.aligned}
-                        segments={projQ.data.track.segments}
+                        aligned={projection.aligned}
+                        segments={projection.track.segments}
                         hoveredS={hoveredS}
                         onHoverS={setHoveredS}
                         selectedSegmentId={selectedSegmentId}
@@ -177,47 +372,55 @@ export function App() {
                       />
                     )}
                   </div>
+                  <div className="xl:col-span-5">
+                    <TrackCorridorMap
+                      track={projection.track}
+                      aligned={projection.aligned}
+                      attributions={projection.attributions}
+                      hoveredS={hoveredS}
+                      onHoverS={setHoveredS}
+                      selectedSegmentId={selectedSegmentId}
+                      onSelectSegment={toggleSegment}
+                    />
+                  </div>
                 </div>
               )}
 
-              {!projQ.data.track && (
-                <div
-                  role="status"
-                  className="rounded border border-amber-700/60 bg-amber-950/30 p-3 text-xs text-amber-200"
-                >
-                  No comparable reference runs found for comparability key{" "}
-                  <span className="font-mono">{projQ.data.run.comparability_key}</span>. Ingest at
-                  least one reference run on this map/ruleset to align and visualize trajectories.
-                </div>
+              {showScorecards && (
+                <SegmentScorecardsPanel
+                  outcomes={projection.segment_outcomes}
+                  selectedSegmentId={selectedSegmentId}
+                  onSelectSegment={toggleSegment}
+                />
               )}
 
-              <SegmentScorecardsPanel
-                outcomes={projQ.data.segment_outcomes}
-                selectedSegmentId={selectedSegmentId}
-                onSelectSegment={toggleSegment}
-              />
+              {showAttributions && (
+                <AttributionPanel
+                  run={projection.run}
+                  report={projection.report}
+                  attributions={projection.attributions}
+                  selectedSegmentId={selectedSegmentId}
+                  onSelectSegment={toggleSegment}
+                  onAnalyze={handleAnalyze}
+                  isAnalyzing={analyzeMut.isPending}
+                  analyzeError={analyzeError}
+                />
+              )}
 
-              <AttributionPanel
-                run={projQ.data.run}
-                report={projQ.data.report}
-                attributions={projQ.data.attributions}
-                selectedSegmentId={selectedSegmentId}
-                onSelectSegment={toggleSegment}
-                onAnalyze={handleAnalyze}
-                isAnalyzing={analyzeMut.isPending}
-                analyzeError={analyzeError}
-              />
+              {showHypotheses && (
+                <HypothesisWorkbench
+                  hypotheses={orderedHypotheses}
+                  comparablePlayerRuns={comparablePlayerRuns}
+                  selectedSegmentId={selectedSegmentId}
+                />
+              )}
 
-              <HypothesisWorkbench
-                hypotheses={projQ.data.hypotheses}
-                comparablePlayerRuns={comparablePlayerRuns}
-                selectedSegmentId={selectedSegmentId}
-              />
-
-              <WeaknessHistoryPanel
-                weaknesses={weaknessesQ.data}
-                publicSources={publicQ.data ?? []}
-              />
+              {showHistory && (
+                <WeaknessHistoryPanel
+                  weaknesses={weaknessesQ.data}
+                  publicSources={publicQ.data ?? []}
+                />
+              )}
             </>
           ) : null}
         </main>

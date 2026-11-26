@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useId, useMemo } from "react";
 import type {
   AlignedSeriesDTO,
   PerformanceAttribution,
@@ -17,14 +17,14 @@ interface TrackCorridorMapProps {
 }
 
 const SURFACE_COLORS: Record<string, string> = {
-  asphalt: "#475569",
+  asphalt: "#64748b",
   dirt: "#d97706",
   grass: "#16a34a",
-  ice: "#38bdf8",
-  plastic: "#ec4899",
+  ice: "#0284c7",
+  plastic: "#db2777",
 };
 
-const LINE_COLORS = ["#f59e0b", "#a78bfa", "#2dd4bf"];
+const LINE_COLORS = ["#d97706", "#0d9488", "#0284c7"];
 
 export function TrackCorridorMap({
   track,
@@ -35,9 +35,10 @@ export function TrackCorridorMap({
   selectedSegmentId,
   onSelectSegment,
 }: TrackCorridorMapProps) {
+  const gridPatternId = useId();
   const width = 540;
   const height = 340;
-  const pad = 26;
+  const pad = 20;
 
   const projection = useMemo(() => {
     const allPts: [number, number][] = [
@@ -131,114 +132,189 @@ export function TrackCorridorMap({
   };
 
   return (
-    <div className="rounded border border-slate-800 bg-[#111822] p-3">
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 className="text-sm font-semibold text-slate-100">
-            Track Corridor &amp; Valid Racing Lines
-          </h3>
-          <p className="text-xs text-slate-400">
-            Map <span className="font-mono text-slate-300">{track.map_or_seed}</span> •{" "}
-            {track.total_length_m.toFixed(0)} m • {track.valid_lines.length} valid line cluster(s)
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-300">
-          <span className="inline-flex items-center gap-1">
-            <span className="h-2 w-4 rounded-sm bg-slate-700" /> Corridor
-          </span>
-          {track.valid_lines.map((line, i) => (
-            <span key={line.line_id} className="inline-flex items-center gap-1">
-              <span
-                className="h-0.5 w-4"
-                style={{ backgroundColor: LINE_COLORS[i % LINE_COLORS.length] }}
-              />
-              {line.line_id}
-              {aligned?.matched_line_id === line.line_id ? " (matched)" : ""}
-            </span>
-          ))}
-          {aligned && (
-            <span className="inline-flex items-center gap-1">
-              <span className="h-0.5 w-4 bg-sky-400" /> Player
-            </span>
-          )}
-        </div>
+    <section
+      aria-label="2D Track Corridor and Valid Racing Lines"
+      className="rl-card flex h-full flex-col p-5"
+    >
+      <div>
+        <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-[#111827]">
+          Track Corridor &amp; Valid Racing Lines
+        </h2>
+        <p className="mt-0.5 font-mono text-xs tabular-nums text-[#5C6470]">
+          {track.map_or_seed} • {track.total_length_m.toFixed(0)} m • {track.valid_lines.length}{" "}
+          reference line cluster(s)
+        </p>
       </div>
 
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        role="img"
-        aria-label="2D Track corridor and racing lines map"
-        onPointerMove={handleSvgMove}
-        onPointerLeave={() => onHoverS(null)}
-        className="h-64 w-full cursor-crosshair rounded bg-[#0b1017]"
-      >
-        <polygon points={corridorPolygon} fill="#182231" stroke="#334155" strokeWidth={1.2} />
-
-        {track.segments.map((seg) => {
-          const pts = track.centerline_xz.filter((_, i) => {
-            const s = track.s_grid_m[i];
-            return s >= seg.s_start_m && s <= seg.s_end_m;
-          });
-          const isSelected = selectedSegmentId === seg.segment_id;
-          const color = SURFACE_COLORS[seg.dominant_surface] ?? "#64748b";
-          return (
-            <polyline
-              key={seg.segment_id}
-              points={toPointsAttr(pts)}
-              fill="none"
-              stroke={isSelected ? "#f8fafc" : color}
-              strokeWidth={isSelected ? 4 : 2}
-              strokeDasharray={seg.kind === "straight" ? "4 3" : undefined}
-              opacity={isSelected ? 0.95 : 0.6}
-              className="cursor-pointer"
-              onClick={() => onSelectSegment(seg.segment_id)}
+      <div className="mt-3 flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[11px] font-medium text-[#4B5563]">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-4 rounded-sm border border-[#94A3B8] bg-[#E1E6EF]" />
+          Corridor
+        </span>
+        {track.valid_lines.map((line, i) => (
+          <span key={line.line_id} className="inline-flex items-center gap-1.5 font-mono">
+            <span
+              className="h-0.5 w-4 rounded-full"
+              style={{ backgroundColor: LINE_COLORS[i % LINE_COLORS.length] }}
             />
-          );
-        })}
-
-        {track.valid_lines.map((line, idx) => (
-          <polyline
-            key={line.line_id}
-            points={toPointsAttr(line.points_xz)}
-            fill="none"
-            stroke={LINE_COLORS[idx % LINE_COLORS.length]}
-            strokeWidth={aligned?.matched_line_id === line.line_id ? 2.2 : 1.4}
-            strokeDasharray="6 3"
-            opacity={0.9}
-          />
+            {line.line_id}
+            {aligned?.matched_line_id === line.line_id ? " (matched)" : ""}
+          </span>
         ))}
-
         {aligned && (
-          <polyline
-            points={toPointsAttr(aligned.player_xz)}
-            fill="none"
-            stroke="#38bdf8"
-            strokeWidth={2.3}
-          />
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-0.5 w-4 rounded-full bg-[#4B5CE7]" />
+            Player
+          </span>
         )}
-
-        {divergencePaths.map((pts, i) => (
-          <polyline key={i} points={pts} fill="none" stroke="#f43f5e" strokeWidth={3.5} />
-        ))}
-
-        {onsetMarkers.map((m) => (
-          <g key={m.id}>
-            <circle cx={m.sx} cy={m.sy} r={5} fill="#f59e0b" stroke="#0b0f14" strokeWidth={1.5} />
-            <title>{`${m.seg} deficit onset at s=${m.s.toFixed(0)}m`}</title>
-          </g>
-        ))}
-
-        {hoverPoint && (
-          <circle
-            cx={hoverPoint[0]}
-            cy={hoverPoint[1]}
-            r={5.5}
-            fill="#f8fafc"
-            stroke="#0284c7"
-            strokeWidth={2}
-          />
+        {onsetMarkers.length > 0 && (
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full border border-white bg-[#D97706]" />
+            Onset
+          </span>
         )}
-      </svg>
-    </div>
+      </div>
+
+      <div className="mt-3 overflow-hidden rounded-[10px] border border-[#E6E8EE] bg-[#F8F9FB]">
+        <svg
+          viewBox={`0 0 ${width} ${height}`}
+          role="img"
+          aria-label="2D Track corridor and racing lines map"
+          onPointerMove={handleSvgMove}
+          onPointerLeave={() => onHoverS(null)}
+          className="h-64 w-full cursor-crosshair select-none xl:h-[312px]"
+        >
+          <defs>
+            <pattern id={gridPatternId} width="18" height="18" patternUnits="userSpaceOnUse">
+              <circle cx="1.5" cy="1.5" r="0.9" fill="#DCE1EA" />
+            </pattern>
+          </defs>
+
+          <rect width={width} height={height} fill={`url(#${gridPatternId})`} />
+
+          <polygon
+            points={corridorPolygon}
+            fill="#E1E6EF"
+            stroke="#94A3B8"
+            strokeWidth={1.35}
+            strokeLinejoin="round"
+          />
+
+          {track.segments.map((seg) => {
+            const pts = track.centerline_xz.filter((_, i) => {
+              const s = track.s_grid_m[i];
+              return s >= seg.s_start_m && s <= seg.s_end_m;
+            });
+            const isSelected = selectedSegmentId === seg.segment_id;
+            const color = SURFACE_COLORS[seg.dominant_surface] ?? "#64748b";
+            return (
+              <polyline
+                key={seg.segment_id}
+                points={toPointsAttr(pts)}
+                fill="none"
+                stroke={isSelected ? "#111827" : color}
+                strokeWidth={isSelected ? 4 : 1.75}
+                strokeDasharray={seg.kind === "straight" ? "4 3" : undefined}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                opacity={isSelected ? 0.95 : 0.45}
+                className="cursor-pointer"
+                onClick={() => onSelectSegment(seg.segment_id)}
+              >
+                <title>{`${seg.segment_id} (${seg.kind}, ${seg.dominant_surface})`}</title>
+              </polyline>
+            );
+          })}
+
+          {track.valid_lines.map((line, idx) => (
+            <polyline
+              key={line.line_id}
+              points={toPointsAttr(line.points_xz)}
+              fill="none"
+              stroke={LINE_COLORS[idx % LINE_COLORS.length]}
+              strokeWidth={aligned?.matched_line_id === line.line_id ? 2.2 : 1.4}
+              strokeDasharray="6 3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity={0.92}
+            />
+          ))}
+
+          {aligned && (
+            <polyline
+              points={toPointsAttr(aligned.player_xz)}
+              fill="none"
+              stroke="#4B5CE7"
+              strokeWidth={2.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          )}
+
+          {divergencePaths.map((pts, i) => (
+            <polyline
+              key={i}
+              points={pts}
+              fill="none"
+              stroke="#E11D48"
+              strokeWidth={3.5}
+              strokeLinecap="round"
+            />
+          ))}
+
+          {onsetMarkers.map((m) => (
+            <g key={m.id}>
+              <circle
+                cx={m.sx}
+                cy={m.sy}
+                r={5.5}
+                fill="#D97706"
+                stroke="#FFFFFF"
+                strokeWidth={2}
+              />
+              <title>{`${m.seg} deficit onset at s=${m.s.toFixed(0)}m`}</title>
+            </g>
+          ))}
+
+          {hoverPoint && (
+            <g pointerEvents="none">
+              <circle cx={hoverPoint[0]} cy={hoverPoint[1]} r={9} fill="#4B5CE7" fillOpacity={0.18} />
+              <circle
+                cx={hoverPoint[0]}
+                cy={hoverPoint[1]}
+                r={4.5}
+                fill="#4B5CE7"
+                stroke="#FFFFFF"
+                strokeWidth={2}
+              />
+            </g>
+          )}
+        </svg>
+      </div>
+
+      {/* Hairline-separated footer inside card (no nested card) */}
+      {aligned && (
+        <div className="mt-4 grid grid-cols-3 gap-3 border-t border-[#E6E8EE] pt-3 font-mono text-[11px] tabular-nums">
+          <div>
+            <div className="font-sans text-[#5C6470]">Coverage</div>
+            <div className="mt-0.5 font-semibold text-[#111827]">
+              {(aligned.coverage_ratio * 100).toFixed(0)}% ({aligned.covered_s_max_m.toFixed(0)} m)
+            </div>
+          </div>
+          <div>
+            <div className="font-sans text-[#5C6470]">Matched Line</div>
+            <div className="mt-0.5 truncate font-semibold text-[#111827]">
+              {aligned.matched_line_id}
+            </div>
+          </div>
+          <div>
+            <div className="font-sans text-[#5C6470]">Divergences</div>
+            <div className="mt-0.5 font-semibold text-[#111827]">
+              {aligned.route_divergences.length} interval(s)
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
   );
 }
