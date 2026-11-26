@@ -177,17 +177,34 @@ void WriteSample(CSceneVehicleVisState@ vis, int raceTimeMs) {
 }
 
 void Update(float dt) {
+    auto app = cast<CTrackMania>(GetApp());
+    string mapUid = (app !is null && app.RootMap !is null && app.RootMap.MapInfo !is null)
+        ? app.RootMap.MapInfo.MapUid
+        : "";
+    bool inPlayground = (app !is null && app.CurrentPlayground !is null && app.RootMap !is null);
+    bool isFinished = inPlayground ? IsRunFinished(app) : false;
+
+    OverlayUpdateIdleState(mapUid, inPlayground, isFinished);
+
     if (!S_Enabled) {
         CloseActiveRun();
+        if (inPlayground && !isFinished) {
+            auto overlayVis = VehicleState::ViewingPlayerState();
+            if (overlayVis !is null) {
+                int overlayTimeMs = CurrentRaceTimeMs(app, overlayVis);
+                g_sampleAccumMs += dt;
+                if (overlayTimeMs < 0 || g_sampleAccumMs >= SAMPLE_INTERVAL_MS) {
+                    if (g_sampleAccumMs >= SAMPLE_INTERVAL_MS) {
+                        g_sampleAccumMs = Math::Mod(g_sampleAccumMs, SAMPLE_INTERVAL_MS);
+                    }
+                    OverlayStep60Hz(overlayVis, overlayTimeMs);
+                }
+            }
+        }
         return;
     }
 
-    auto app = cast<CTrackMania>(GetApp());
-    if (app is null || app.RootMap is null || app.CurrentPlayground is null) {
-        CloseActiveRun();
-        return;
-    }
-    if (IsRunFinished(app)) {
+    if (!inPlayground || isFinished) {
         CloseActiveRun();
         return;
     }
@@ -202,10 +219,10 @@ void Update(float dt) {
     if (raceTimeMs < 0) {
         // Still in pre-start 3-2-1 countdown; wait until race clock reaches GO.
         CloseActiveRun();
+        OverlayStep60Hz(vis, raceTimeMs);
         return;
     }
 
-    string mapUid = app.RootMap.MapInfo !is null ? app.RootMap.MapInfo.MapUid : "";
     bool isGhost = IsSpectatingGhost(app);
     bool newRun = (
         g_activeFile is null
@@ -216,6 +233,7 @@ void Update(float dt) {
     if (newRun) {
         StartNewRun(app, vis);
         WriteSample(vis, raceTimeMs);
+        OverlayStep60Hz(vis, raceTimeMs);
         return;
     }
 
@@ -223,6 +241,7 @@ void Update(float dt) {
     if (g_sampleAccumMs >= SAMPLE_INTERVAL_MS) {
         g_sampleAccumMs = Math::Mod(g_sampleAccumMs, SAMPLE_INTERVAL_MS);
         WriteSample(vis, raceTimeMs);
+        OverlayStep60Hz(vis, raceTimeMs);
     }
 }
 
@@ -230,9 +249,11 @@ void RenderMenu() {
     if (UI::MenuItem("\\$6cf" + Icons::LineChart + "\\$z vektor Telemetry Capture", "", S_Enabled)) {
         S_Enabled = !S_Enabled;
     }
+    OverlayRenderMenu();
 }
 
 void Render() {
+    OverlayRender();
     if (!S_ShowHud || g_activeFile is null) return;
     if (UI::Begin("vektor Capture", S_ShowHud, UI::WindowFlags::AlwaysAutoResize)) {
         UI::Text("Map: " + g_activeMapUid);
