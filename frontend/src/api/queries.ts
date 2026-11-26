@@ -5,6 +5,8 @@ import {
   deleteWatchSource,
   fetchHealth,
   fetchHypotheses,
+  fetchOverlayPrefs,
+  fetchOverlayPreview,
   fetchPublicSources,
   fetchRunProjection,
   fetchRuns,
@@ -12,6 +14,7 @@ import {
   fetchWeaknesses,
   ingestTelemetry,
   pauseWatcher,
+  pinOverlayContext,
   rescanWatcher,
   resumeWatcher,
   retryWatcherReceipts,
@@ -21,6 +24,7 @@ import {
 } from "./client";
 import type {
   CreateWatchSourcePayload,
+  OverlayPinPayload,
   UpdateWatchSourcePayload,
 } from "../types/vektor";
 
@@ -217,6 +221,38 @@ export function useRetryReceiptsMutation() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["watcher-status"] });
       void qc.invalidateQueries({ queryKey: ["runs"] });
+    },
+  });
+}
+
+export function useOverlayPrefs(enabled = true) {
+  return useQuery({
+    queryKey: ["overlay-prefs"],
+    queryFn: fetchOverlayPrefs,
+    enabled,
+  });
+}
+
+export function useOverlayPreview(
+  runId: string | null,
+  hypothesisId?: string | null,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: ["overlay-preview", runId, hypothesisId ?? "auto"],
+    queryFn: () => fetchOverlayPreview(runId!, hypothesisId),
+    enabled: enabled && Boolean(runId),
+    retry: false,
+  });
+}
+
+export function usePinOverlayMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: OverlayPinPayload) => pinOverlayContext(payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["overlay-prefs"] });
+      void qc.invalidateQueries({ queryKey: ["overlay-preview"] });
     },
   });
 }

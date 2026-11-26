@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Database, Menu, RefreshCw, Search, X } from "lucide-react";
+import { AlertTriangle, Database, Gauge, Menu, RefreshCw, Search, X } from "lucide-react";
 import { ApiClientError } from "./api/client";
 import {
   useAnalyzeMutation,
@@ -13,6 +13,7 @@ import {
 } from "./api/queries";
 import { AttributionPanel } from "./components/AttributionPanel";
 import { HypothesisWorkbench } from "./components/HypothesisWorkbench";
+import { OverlayPreviewPanel } from "./components/OverlayPreviewPanel";
 import { RunIntakeBar } from "./components/RunIntakeBar";
 import { RunSelectorSidebar, type DashboardSection } from "./components/RunSelectorSidebar";
 import { SegmentScorecardsPanel } from "./components/SegmentScorecardsPanel";
@@ -42,6 +43,7 @@ export function App() {
   const [stepM, setStepM] = useState(1);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [watcherPanelOpen, setWatcherPanelOpen] = useState(false);
+  const [overlayPanelOpen, setOverlayPanelOpen] = useState(false);
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
 
@@ -259,6 +261,20 @@ export function App() {
                 </button>
               );
             })()}
+            <button
+              type="button"
+              aria-expanded={overlayPanelOpen}
+              aria-controls="overlay-preview-panel"
+              onClick={() => setOverlayPanelOpen((prev) => !prev)}
+              className={`vk-btn inline-flex min-h-[32px] items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium transition-colors ${
+                overlayPanelOpen
+                  ? "border-[#4B5CE7] bg-[#EEF2FF] text-[#3730A3]"
+                  : "border-[#E6E8EE] bg-[#F8F9FB] text-[#111827] hover:bg-[#F2F4F7]"
+              }`}
+            >
+              <Gauge className="h-3.5 w-3.5 text-[#4B5CE7]" aria-hidden="true" />
+              <span>Overlay HUD</span>
+            </button>
             {activeCompKey && (
               <span className="hidden rounded-full border border-[#E6E8EE] bg-[#F8F9FB] px-2.5 py-1 font-mono text-[11px] font-medium text-[#374151] sm:inline-block">
                 key: {activeCompKey.slice(0, 10)}
@@ -297,6 +313,15 @@ export function App() {
                 setSelectedRunId(runId);
               }}
               onClose={() => setWatcherPanelOpen(false)}
+            />
+          )}
+
+          {overlayPanelOpen && (
+            <OverlayPreviewPanel
+              activeRun={activeRun}
+              hypotheses={orderedHypotheses}
+              onHoverS={setHoveredS}
+              onClose={() => setOverlayPanelOpen(false)}
             />
           )}
 

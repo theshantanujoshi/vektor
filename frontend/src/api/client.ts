@@ -4,6 +4,10 @@ import type {
   CoachingHypothesis,
   CreateWatchSourcePayload,
   HealthDTO,
+  OverlayBrief,
+  OverlayPinPayload,
+  OverlayPrefs,
+  OverlayPreviewDTO,
   PublicSourcePolicy,
   RescanResponseDTO,
   RetryReceiptsResponseDTO,
@@ -217,4 +221,38 @@ export function retryWatcherReceipts(sourcePaths?: string[]): Promise<RetryRecei
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ source_paths: sourcePaths ?? null }),
   });
+}
+
+export function fetchOverlayPrefs(): Promise<OverlayPrefs> {
+  return requestJson<OverlayPrefs>("/api/overlay/prefs");
+}
+
+export function fetchOverlayBrief(
+  mapUid: string,
+  ruleset = "standard_no_tas",
+  hypothesisId?: string | null,
+): Promise<OverlayBrief> {
+  const params = new URLSearchParams({ map_uid: mapUid, ruleset });
+  if (hypothesisId) {
+    params.set("hypothesis_id", hypothesisId);
+  }
+  return requestJson<OverlayBrief>(`/api/overlay/brief?${params.toString()}`);
+}
+
+export function pinOverlayContext(payload: OverlayPinPayload): Promise<OverlayPrefs> {
+  return requestJson<OverlayPrefs>("/api/overlay/pin", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchOverlayPreview(
+  runId: string,
+  hypothesisId?: string | null,
+): Promise<OverlayPreviewDTO> {
+  const qs = hypothesisId ? `?hypothesis_id=${encodeURIComponent(hypothesisId)}` : "";
+  return requestJson<OverlayPreviewDTO>(
+    `/api/overlay/preview/${encodeURIComponent(runId)}${qs}`,
+  );
 }

@@ -415,3 +415,129 @@ export interface RescanResponseDTO {
   triggered: boolean;
   watcher_mode: WatcherMode;
 }
+
+export interface MapOverlayPin {
+  comparability_key: string;
+  hypothesis_id: string | null;
+  updated_at: string;
+}
+
+export interface OverlayPrefs {
+  lookahead_m: number;
+  flash_duration_s: number;
+  respawn_deviation_m: number;
+  sample_step_m: number;
+  pinned_by_map: Record<string, MapOverlayPin>;
+}
+
+export interface OverlayCenterlinePoint {
+  s_m: number;
+  x: number;
+  y: number;
+  z: number;
+  nx: number;
+  nz: number;
+  corridor_half_width_m: number;
+  ref_t_ms: number;
+  ref_speed_kmh: number;
+  ref_x: number;
+  ref_z: number;
+  ref_lateral_offset_m: number;
+}
+
+export interface OverlaySegmentSummary {
+  segment_id: string;
+  index: number;
+  kind: "straight" | "corner" | "chicane";
+  s_start_m: number;
+  s_end_m: number;
+  ref_elapsed_ms: number;
+  dominant_surface: string;
+}
+
+export interface OverlayPredicateTarget {
+  metric_key: string;
+  operator: "le" | "ge" | "between" | "delta_le";
+  target_low: number;
+  target_high: number | null;
+  baseline_value: number;
+  unit: string;
+  live_supported: boolean;
+}
+
+export interface OverlayCueTarget {
+  hypothesis_id: string;
+  attribution_id: string;
+  priority: number;
+  segment_id: string;
+  s_start_m: number;
+  s_end_m: number;
+  onset_s_m: number;
+  cue_start_m: number;
+  short_drill: string;
+  statement: string;
+  status: string;
+  primary_metric_key: string;
+  predicates: OverlayPredicateTarget[];
+  expected_gain_ms_low: number;
+  expected_gain_ms_high: number;
+  ref_elapsed_ms: number;
+}
+
+export interface OverlayBrief {
+  brief_version: string;
+  generated_at: string;
+  map_uid: string;
+  map_name: string | null;
+  ruleset: string;
+  comparability_key: string;
+  total_length_m: number;
+  sample_step_m: number;
+  matched_line_id: string;
+  valid_line_count: number;
+  ref_total_time_ms: number;
+  lookahead_m: number;
+  flash_duration_s: number;
+  respawn_deviation_m: number;
+  pinned_hypothesis_id: string | null;
+  track_points: OverlayCenterlinePoint[];
+  segments: OverlaySegmentSummary[];
+  cues: OverlayCueTarget[];
+}
+
+export interface OverlayFeedbackFlash {
+  hypothesis_id: string;
+  segment_id: string;
+  verdict: "passed" | "missed" | "info";
+  headline: string;
+  detail: string;
+  triggered_t_ms: number;
+  expires_t_ms: number;
+}
+
+export interface OverlayFrameState {
+  t_ms: number;
+  mode: "prestart" | "racing" | "finished";
+  s_m: number;
+  speed_kmh: number;
+  delta_ms: number | null;
+  delta_speed_kmh: number | null;
+  lateral_offset_vs_line_m: number | null;
+  current_segment_id: string | null;
+  active_cue: OverlayCueTarget | null;
+  flash: OverlayFeedbackFlash | null;
+  respawn_resets: number;
+}
+
+export interface OverlayPreviewDTO {
+  run_id: string;
+  brief: OverlayBrief;
+  frames: OverlayFrameState[];
+}
+
+export interface OverlayPinPayload {
+  map_uid: string;
+  comparability_key?: string | null;
+  hypothesis_id?: string | null;
+  clear?: boolean;
+}
