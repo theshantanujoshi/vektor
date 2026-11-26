@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from vektor.overlay.prefs import OverlayPrefsStore
 from vektor.storage.store import LocalRunStore
 from vektor.watcher.db import (
     WatcherStore,
@@ -51,6 +52,7 @@ def create_app(
     )
     watcher_store = WatcherStore(resolved_store.base_dir)
     watcher_lock = WatcherLock(resolved_store.base_dir / "watcher.lock", mode="embedded")
+    overlay_prefs = OverlayPrefsStore(resolved_store.base_dir)
     projections = ProjectionService(resolved_store)
 
     @asynccontextmanager
@@ -94,6 +96,7 @@ def create_app(
     app.state.watcher_service = None
     app.state.enable_watcher = enable_watcher
     app.state.openplanet_default_dir = resolved_op_default
+    app.state.overlay_prefs = overlay_prefs
 
     # Restrict CORS strictly to local Vite development origins.
     app.add_middleware(

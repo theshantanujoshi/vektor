@@ -23,6 +23,7 @@ from vektor.core.schema import (
     RunOutcome,
     SegmentOutcome,
 )
+from vektor.overlay.models import OverlayBrief, OverlayFrameState
 
 SummaryScalar = Annotated[bool, Field(strict=True)] | int | float | str
 
@@ -420,3 +421,22 @@ class RescanResponseDTO(BaseModel):
 
     triggered: bool
     watcher_mode: WatcherModeLiteral
+
+
+class OverlayPinRequestDTO(BaseModel):
+    """Operator pin request binding a map_uid to a comparability context and optional cue."""
+
+    map_uid: str
+    comparability_key: str | None = None
+    hypothesis_id: str | None = None
+    clear: bool = False
+
+
+class OverlayPreviewDTO(BaseModel):
+    """Deterministic Python state-machine replay alongside its compiled OverlayBrief."""
+
+    model_config = ConfigDict(frozen=True)
+
+    run_id: str
+    brief: OverlayBrief
+    frames: list[OverlayFrameState]

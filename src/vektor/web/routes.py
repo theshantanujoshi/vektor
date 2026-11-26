@@ -15,6 +15,16 @@ from vektor.adapters.trackmania.synthetic import (
     simulate_synthetic_run,
 )
 from vektor.core.schema import CanonicalRun, PublicSourcePolicy
+from vektor.overlay import (
+    OverlayBrief,
+    OverlayNoReferencesError,
+    OverlayNotFoundError,
+    OverlayPrefs,
+    OverlayPrefsStore,
+    OverlayValidationError,
+    compile_overlay_brief,
+    simulate_overlay_on_run,
+)
 from vektor.pipeline import (
     analyze_run_against_references,
     default_registry,
@@ -36,6 +46,8 @@ from vektor.web.dtos import (
     HealthDTO,
     HypothesisViewDTO,
     IngestReceiptDTO,
+    OverlayPinRequestDTO,
+    OverlayPreviewDTO,
     RescanResponseDTO,
     RetryReceiptsRequest,
     RetryReceiptsResponseDTO,
@@ -85,6 +97,13 @@ def _get_projections(request: Request) -> ProjectionService:
 
 def _get_watcher_store(request: Request) -> WatcherStore:
     return request.app.state.watcher_store  # type: ignore[no-any-return]
+
+
+def _get_overlay_prefs(request: Request) -> OverlayPrefsStore:
+    prefs = getattr(request.app.state, "overlay_prefs", None)
+    if prefs is not None:
+        return prefs  # type: ignore[no-any-return]
+    return OverlayPrefsStore(_get_store(request).base_dir)
 
 
 def _source_to_dto(src: Any) -> WatchSourceDTO:
@@ -623,5 +642,111 @@ def build_api_router() -> APIRouter:
         else:
             requeued = wstore.reset_receipts_for_retry(targets)
         return RetryReceiptsResponseDTO(requeued_paths=requeued, watcher_mode=mode)
+
+    @router.get("/overlay/brief", response_model=OverlayBrief)
+    def get_overlay_brief(
+        request: Request,
+        map_uid: Annotated[str, Query(min_length=1)],
+        ruleset: str = "standard_no_tas",
+        comparability_key: str | None = None,
+        hypothesis_id: str | None = None,
+        lookahead_m: float | None = None,
+    ) -> OverlayBrief:
+        store = _get_store(request)
+        prefs_store = _get_overlay_prefs(request)
+        try:
+            return compile_overlay_brief(
+                store,
+                map_uid=map_uid,
+                ruleset=ruleset,
+                prefs_store=prefs_store,
+                comparability_key=comparability_key,
+                hypothesis_id=hypothesis_id,
+                lookahead_m=lookahead_m,
+            )
+        except OverlayNotFoundError as exc:
+            raise ApiError(404, "OVERLAY_CONTEXT_NOT_FOUND", str(exc)) from exc
+        except OverlayNoReferencesError as exc:
+            raise ApiError(409, "NO_COMPARABLE_REFERENCES", str(exc)) from exc
+        except OverlayValidationError as exc:
+            raise ApiError(422, "OVERLAY_COMPARABILITY_MISMATCH", str(exc)) from exc
+
+    @router.get("/overlay/prefs", response_model=OverlayPrefs)
+    def get_overlay_prefs(request: Request) -> OverlayPrefs:
+        return _get_overlay_prefs(request).load()
+
+    @router.post("/overlay/pin", response_model=OverlayPrefs)
+    def pin_overlay_context(
+        request: Request,
+        body: OverlayPinRequestDTO,
+    ) -> OverlayPrefs:
+        store = _get_store(request)
+        prefs_store = _get_overlay_prefs(request)
+        if body.clear:
+            return prefs_store.clear_pin(body.map_uid)
+        if not body.comparability_key:
+            raise ApiError(
+                422,
+                "OVERLAY_PIN_INVALID",
+                "comparability_key is required unless clear=true.",
+            )
+        runs = store.list_runs(comparability_key=body.comparability_key)
+        matching = [r for r in runs if r.context.map_or_seed == body.map_uid]
+        if not matching:
+            raise ApiError(
+                404,
+                "OVERLAY_CONTEXT_NOT_FOUND",
+                f"No runs match map '{body.map_uid}' "
+                f"under comparability '{body.comparability_key}'.",
+            )
+        if body.hypothesis_id is not None:
+            try:
+                hyp = store.load_hypothesis(body.hypothesis_id)
+            except KeyError as exc:
+                raise ApiError(404, "HYPOTHESIS_NOT_FOUND", str(exc)) from exc
+            if hyp.comparability_key != body.comparability_key:
+                raise ApiError(
+                    422,
+                    "OVERLAY_PIN_INVALID",
+                    f"Hypothesis '{body.hypothesis_id}' belongs to "
+                    f"'{hyp.comparability_key}', not '{body.comparability_key}'.",
+                )
+        return prefs_store.pin_map(
+            body.map_uid,
+            comparability_key=body.comparability_key,
+            hypothesis_id=body.hypothesis_id,
+        )
+
+    @router.get("/overlay/preview/{run_id}", response_model=OverlayPreviewDTO)
+    def get_overlay_preview(
+        request: Request,
+        run_id: str,
+        hypothesis_id: str | None = None,
+        lookahead_m: float | None = None,
+    ) -> OverlayPreviewDTO:
+        store = _get_store(request)
+        prefs_store = _get_overlay_prefs(request)
+        try:
+            run = store.load_run(run_id)
+        except KeyError as exc:
+            raise ApiError(404, "RUN_NOT_FOUND", str(exc)) from exc
+        try:
+            brief = compile_overlay_brief(
+                store,
+                map_uid=run.context.map_or_seed,
+                ruleset=run.context.ruleset,
+                prefs_store=prefs_store,
+                comparability_key=run.context.comparability_key(),
+                hypothesis_id=hypothesis_id,
+                lookahead_m=lookahead_m,
+            )
+        except OverlayNotFoundError as exc:
+            raise ApiError(404, "OVERLAY_CONTEXT_NOT_FOUND", str(exc)) from exc
+        except OverlayNoReferencesError as exc:
+            raise ApiError(409, "NO_COMPARABLE_REFERENCES", str(exc)) from exc
+        except OverlayValidationError as exc:
+            raise ApiError(422, "OVERLAY_COMPARABILITY_MISMATCH", str(exc)) from exc
+        frames = simulate_overlay_on_run(brief, run)
+        return OverlayPreviewDTO(run_id=run_id, brief=brief, frames=frames)
 
     return router

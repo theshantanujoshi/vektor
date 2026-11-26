@@ -22,6 +22,14 @@ from vektor.adapters.trackmania.synthetic import (
     build_synthetic_circuit_geometry,
     generate_synthetic_suite,
 )
+from vektor.overlay import (
+    OverlayNoReferencesError,
+    OverlayNotFoundError,
+    OverlayPrefsStore,
+    OverlayValidationError,
+    compile_overlay_brief,
+    simulate_overlay_on_run,
+)
 from vektor.pipeline import (
     analyze_run_against_references,
     ingest_run,
@@ -42,6 +50,12 @@ app = typer.Typer(
     help="Local-first gameplay performance attribution & coaching engine.",
     no_args_is_help=True,
 )
+overlay_app = typer.Typer(
+    name="overlay",
+    help="Compile M2-C overlay briefs and simulate HUD feedback on stored runs.",
+    no_args_is_help=True,
+)
+app.add_typer(overlay_app, name="overlay")
 console = Console()
 
 
@@ -450,3 +464,152 @@ def ui(
         enable_watcher=watch_enabled,
         watcher_scan_existing=scan_existing,
     )
+
+
+@overlay_app.command("brief")
+def overlay_brief(
+    map_uid: Annotated[str, typer.Option("--map-uid", help="Trackmania map UID or map seed.")],
+    ruleset: Annotated[str, typer.Option("--ruleset", help="Ruleset isolation key.")] = (
+        "standard_no_tas"
+    ),
+    comparability_key: Annotated[
+        str | None, typer.Option("--comparability-key", help="Explicit comparability context.")
+    ] = None,
+    hypothesis_id: Annotated[
+        str | None, typer.Option("--hypothesis-id", help="Override primary cue hypothesis ID.")
+    ] = None,
+    json_output: Annotated[
+        bool, typer.Option("--json", help="Emit raw JSON brief instead of Rich summary.")
+    ] = False,
+    data_dir: Annotated[
+        Path | None, typer.Option("--data-dir", help="Override VEKTOR_HOME directory.")
+    ] = None,
+) -> None:
+    """Compile a read-only M2-C overlay brief for (map_uid, ruleset)."""
+    store = LocalRunStore(data_dir)
+    prefs = OverlayPrefsStore(store.base_dir)
+    try:
+        brief = compile_overlay_brief(
+            store,
+            map_uid=map_uid,
+            ruleset=ruleset,
+            prefs_store=prefs,
+            comparability_key=comparability_key,
+            hypothesis_id=hypothesis_id,
+        )
+    except (OverlayNotFoundError, OverlayNoReferencesError, OverlayValidationError) as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1) from exc
+
+    if json_output:
+        typer.echo(brief.model_dump_json(indent=2))
+        return
+
+    console.print(
+        Panel.fit(
+            f"[bold]Map:[/bold] {brief.map_name or brief.map_uid} ({brief.map_uid})\n"
+            f"[bold]Comparability:[/bold] {brief.comparability_key}\n"
+            f"[bold]Reference Line:[/bold] {brief.matched_line_id} "
+            f"({brief.ref_total_time_ms:.1f} ms across {brief.valid_line_count} line(s), "
+            f"{len(brief.track_points)} stations / {brief.total_length_m:.1f} m)\n"
+            f"[bold]Pinned Hypothesis:[/bold] {brief.pinned_hypothesis_id or 'auto'}",
+            title=f"vektor Overlay Brief ({brief.brief_version})",
+        )
+    )
+    if not brief.cues:
+        console.print("[dim]No active PROPOSED/TESTING hypotheses — delta/line HUD only.[/dim]")
+        return
+    tbl = Table(title="Prioritized Overlay Cues")
+    tbl.add_column("Priority", justify="right")
+    tbl.add_column("Segment")
+    tbl.add_column("Trigger (m)")
+    tbl.add_column("Drill")
+    tbl.add_column("Predicates")
+    for cue in brief.cues:
+        tbl.add_row(
+            str(cue.priority),
+            cue.segment_id,
+            f"{cue.cue_start_m:.0f} -> {cue.s_end_m:.0f}",
+            cue.short_drill,
+            ", ".join(f"{p.metric_key} {p.operator} {p.target_low:g}" for p in cue.predicates),
+        )
+    console.print(tbl)
+
+
+@overlay_app.command("preview")
+def overlay_preview(
+    run_id: Annotated[str, typer.Option("--run-id", help="Stored run ID to replay through HUD.")],
+    hypothesis_id: Annotated[
+        str | None, typer.Option("--hypothesis-id", help="Override primary cue hypothesis ID.")
+    ] = None,
+    json_output: Annotated[
+        bool, typer.Option("--json", help="Emit full OverlayPreviewDTO JSON.")
+    ] = False,
+    data_dir: Annotated[
+        Path | None, typer.Option("--data-dir", help="Override VEKTOR_HOME directory.")
+    ] = None,
+) -> None:
+    """Replay a recorded run offline through the deterministic Python overlay HUD."""
+    store = LocalRunStore(data_dir)
+    prefs = OverlayPrefsStore(store.base_dir)
+    try:
+        run = store.load_run(run_id)
+        brief = compile_overlay_brief(
+            store,
+            map_uid=run.context.map_or_seed,
+            ruleset=run.context.ruleset,
+            prefs_store=prefs,
+            comparability_key=run.context.comparability_key(),
+            hypothesis_id=hypothesis_id,
+        )
+    except (
+        KeyError,
+        OverlayNotFoundError,
+        OverlayNoReferencesError,
+        OverlayValidationError,
+    ) as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1) from exc
+
+    frames = simulate_overlay_on_run(brief, run)
+    if json_output:
+        import json
+
+        typer.echo(
+            json.dumps(
+                {
+                    "run_id": run_id,
+                    "brief": brief.model_dump(mode="json"),
+                    "frames": [f.model_dump(mode="json") for f in frames],
+                },
+                indent=2,
+            )
+        )
+        return
+
+    flashes: dict[str, tuple[str, str, str]] = {}
+    respawns = frames[-1].respawn_resets if frames else 0
+    for fr in frames:
+        if fr.flash is not None and fr.flash.hypothesis_id not in flashes:
+            flashes[fr.flash.hypothesis_id] = (
+                fr.flash.segment_id,
+                fr.flash.verdict,
+                fr.flash.headline,
+            )
+    console.print(
+        Panel.fit(
+            f"[bold]Run:[/bold] {run_id} ({len(frames)} frames, {respawns} respawn reset(s))\n"
+            f"[bold]Brief Version:[/bold] {brief.brief_version} ({len(brief.cues)} cue(s))",
+            title="vektor Overlay Offline Replay",
+        )
+    )
+    if flashes:
+        tbl = Table(title="Triggered Post-Segment Flashes")
+        tbl.add_column("Segment")
+        tbl.add_column("Verdict")
+        tbl.add_column("Headline")
+        for seg_id, verdict, headline in flashes.values():
+            tbl.add_row(seg_id, verdict.upper(), headline)
+        console.print(tbl)
+    else:
+        console.print("[dim]No post-segment feedback flashes fired during replay.[/dim]")
