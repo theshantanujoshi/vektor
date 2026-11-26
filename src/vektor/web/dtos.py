@@ -307,3 +307,116 @@ class WeaknessSummaryDTO(BaseModel):
     player_id: str
     comparability_key: str
     items: list[WeaknessItemDTO]
+
+
+WatchRoleLiteral = Literal["auto", "player", "reference"]
+ReceiptStatusLiteral = Literal["pending_settle", "ingested", "duplicate", "failed", "ignored"]
+AnalysisStatusLiteral = Literal["not_requested", "analyzed", "skipped_no_refs", "failed"]
+WatcherModeLiteral = Literal["embedded", "external", "disabled"]
+WatcherStateLiteral = Literal["running", "paused", "observer", "disabled", "error"]
+
+
+class WatchSourceDTO(BaseModel):
+    """Registered folder monitored by the M2-B telemetry watcher."""
+
+    model_config = ConfigDict(frozen=True)
+
+    source_id: str
+    root_path: str
+    label: str
+    role: WatchRoleLiteral
+    recursive: bool
+    enabled: bool
+    auto_analyze: bool
+    scan_existing: bool
+    is_default_openplanet: bool
+    exists_on_disk: bool
+    created_at: str
+    updated_at: str
+
+
+class CreateWatchSourceRequest(BaseModel):
+    """Request body registering a directory for automatic telemetry watching."""
+
+    root_path: str = Field(min_length=1)
+    label: str | None = None
+    role: WatchRoleLiteral = "auto"
+    recursive: bool = True
+    enabled: bool = True
+    auto_analyze: bool = False
+    scan_existing: bool = True
+
+
+class UpdateWatchSourceRequest(BaseModel):
+    """Partial update fields for an existing watched folder."""
+
+    label: str | None = None
+    role: WatchRoleLiteral | None = None
+    recursive: bool | None = None
+    enabled: bool | None = None
+    auto_analyze: bool | None = None
+    scan_existing: bool | None = None
+
+
+class IngestReceiptDTO(BaseModel):
+    """Operational receipt entry recording ingestion attempt, dedup, or failure state."""
+
+    model_config = ConfigDict(frozen=True)
+
+    source_path: str
+    filename: str
+    source_id: str
+    status: ReceiptStatusLiteral
+    run_id: str | None = None
+    duplicate_of_path: str | None = None
+    is_reference: bool | None = None
+    analysis_status: AnalysisStatusLiteral
+    attempt_count: int
+    last_error: str | None = None
+    source_missing: bool
+    first_seen_at: str
+    updated_at: str
+
+
+class WatcherStatusDTO(BaseModel):
+    """Unified live status, sources, and recent receipts returned by GET /api/watcher/status."""
+
+    model_config = ConfigDict(frozen=True)
+
+    mode: WatcherModeLiteral
+    state: WatcherStateLiteral
+    owner_pid: int | None = None
+    revision: int
+    last_scan_at: str | None = None
+    last_error: str | None = None
+    active_pending_count: int
+    counts_by_status: dict[str, int]
+    openplanet_default_dir: str
+    openplanet_default_exists: bool
+    openplanet_default_registered: bool
+    sources: list[WatchSourceDTO]
+    recent_receipts: list[IngestReceiptDTO]
+
+
+class RetryReceiptsRequest(BaseModel):
+    """Optional targeted list of source_paths to retry (defaults to all failed/ignored)."""
+
+    source_paths: list[str] | None = None
+
+
+class RetryReceiptsResponseDTO(BaseModel):
+    """Result summary after resetting failed/ignored receipts back to pending."""
+
+    model_config = ConfigDict(frozen=True)
+
+    requeued_paths: list[str]
+    watcher_mode: WatcherModeLiteral
+
+
+class RescanResponseDTO(BaseModel):
+    """Confirmation after requesting an immediate watcher reconciliation sweep."""
+
+    model_config = ConfigDict(frozen=True)
+
+    triggered: bool
+    watcher_mode: WatcherModeLiteral

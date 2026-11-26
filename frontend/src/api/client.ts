@@ -2,13 +2,19 @@ import type {
   AnalysisResultDTO,
   ApiErrorBody,
   CoachingHypothesis,
+  CreateWatchSourcePayload,
   HealthDTO,
   PublicSourcePolicy,
+  RescanResponseDTO,
+  RetryReceiptsResponseDTO,
   RunDetailDTO,
   RunListResponseDTO,
   RunProjectionDTO,
   RunSummaryDTO,
   SyntheticSeedResponseDTO,
+  UpdateWatchSourcePayload,
+  WatcherStatusDTO,
+  WatchSourceDTO,
   WeaknessSummaryDTO,
 } from "../types/vektor";
 
@@ -162,4 +168,53 @@ export function fetchWeaknesses(
 
 export function fetchPublicSources(): Promise<PublicSourcePolicy[]> {
   return requestJson<PublicSourcePolicy[]>("/api/public-sources");
+}
+
+export function fetchWatcherStatus(): Promise<WatcherStatusDTO> {
+  return requestJson<WatcherStatusDTO>("/api/watcher/status");
+}
+
+export function addWatchSource(payload: CreateWatchSourcePayload): Promise<WatchSourceDTO> {
+  return requestJson<WatchSourceDTO>("/api/watcher/sources", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateWatchSource(
+  sourceId: string,
+  payload: UpdateWatchSourcePayload,
+): Promise<WatchSourceDTO> {
+  return requestJson<WatchSourceDTO>(`/api/watcher/sources/${encodeURIComponent(sourceId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteWatchSource(sourceId: string): Promise<WatcherStatusDTO> {
+  return requestJson<WatcherStatusDTO>(`/api/watcher/sources/${encodeURIComponent(sourceId)}`, {
+    method: "DELETE",
+  });
+}
+
+export function pauseWatcher(): Promise<WatcherStatusDTO> {
+  return requestJson<WatcherStatusDTO>("/api/watcher/pause", { method: "POST" });
+}
+
+export function resumeWatcher(): Promise<WatcherStatusDTO> {
+  return requestJson<WatcherStatusDTO>("/api/watcher/resume", { method: "POST" });
+}
+
+export function rescanWatcher(): Promise<RescanResponseDTO> {
+  return requestJson<RescanResponseDTO>("/api/watcher/rescan", { method: "POST" });
+}
+
+export function retryWatcherReceipts(sourcePaths?: string[]): Promise<RetryReceiptsResponseDTO> {
+  return requestJson<RetryReceiptsResponseDTO>("/api/watcher/receipts/retry", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ source_paths: sourcePaths ?? null }),
+  });
 }

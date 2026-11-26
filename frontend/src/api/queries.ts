@@ -1,16 +1,28 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  addWatchSource,
   analyzeRun,
+  deleteWatchSource,
   fetchHealth,
   fetchHypotheses,
   fetchPublicSources,
   fetchRunProjection,
   fetchRuns,
+  fetchWatcherStatus,
   fetchWeaknesses,
   ingestTelemetry,
+  pauseWatcher,
+  rescanWatcher,
+  resumeWatcher,
+  retryWatcherReceipts,
   seedSyntheticScenario,
+  updateWatchSource,
   verifyHypothesis,
 } from "./client";
+import type {
+  CreateWatchSourcePayload,
+  UpdateWatchSourcePayload,
+} from "../types/vektor";
 
 export function useHealth() {
   return useQuery({
@@ -113,6 +125,98 @@ export function useVerifyMutation() {
       void qc.invalidateQueries({ queryKey: ["hypotheses"] });
       void qc.invalidateQueries({ queryKey: ["projection"] });
       void qc.invalidateQueries({ queryKey: ["weaknesses"] });
+    },
+  });
+}
+
+export function useWatcherStatus(pollMs = 2000) {
+  return useQuery({
+    queryKey: ["watcher-status"],
+    queryFn: fetchWatcherStatus,
+    refetchInterval: () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+        return false;
+      }
+      return pollMs;
+    },
+  });
+}
+
+export function useAddWatchSourceMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: CreateWatchSourcePayload) => addWatchSource(payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["watcher-status"] });
+      void qc.invalidateQueries({ queryKey: ["runs"] });
+    },
+  });
+}
+
+export function useUpdateWatchSourceMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      sourceId,
+      payload,
+    }: {
+      sourceId: string;
+      payload: UpdateWatchSourcePayload;
+    }) => updateWatchSource(sourceId, payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["watcher-status"] });
+    },
+  });
+}
+
+export function useDeleteWatchSourceMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (sourceId: string) => deleteWatchSource(sourceId),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["watcher-status"] });
+    },
+  });
+}
+
+export function usePauseWatcherMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: pauseWatcher,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["watcher-status"] });
+    },
+  });
+}
+
+export function useResumeWatcherMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: resumeWatcher,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["watcher-status"] });
+    },
+  });
+}
+
+export function useRescanWatcherMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: rescanWatcher,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["watcher-status"] });
+      void qc.invalidateQueries({ queryKey: ["runs"] });
+    },
+  });
+}
+
+export function useRetryReceiptsMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (sourcePaths?: string[]) => retryWatcherReceipts(sourcePaths),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["watcher-status"] });
+      void qc.invalidateQueries({ queryKey: ["runs"] });
     },
   });
 }

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
+import sqlite3
+import threading
 from collections import OrderedDict
 from typing import Any
 
@@ -56,10 +59,51 @@ class ProjectionService:
             tuple[Any, ...],
             tuple[TrackGeometry, list[TrackSegment], AlignedTrajectory, list[SegmentOutcome]],
         ] = OrderedDict()
+        self._db_lock = threading.Lock()
+        self._observer_conn: sqlite3.Connection | None = None
+        self._last_data_version: int | None = None
 
     def invalidate(self) -> None:
         """Clear cached alignment projections after new runs or analyses land in store."""
-        self._cache.clear()
+        with self._db_lock:
+            self._cache.clear()
+
+    def close(self) -> None:
+        """Close the persistent read-only SQLite observer connection."""
+        with self._db_lock:
+            if self._observer_conn is not None:
+                try:
+                    self._observer_conn.close()
+                finally:
+                    self._observer_conn = None
+                    self._last_data_version = None
+
+    def _sync_external_db_changes(self) -> None:
+        """Invalidate in-memory cache if another process committed to vektor.db."""
+        db_path = self.store.db_path
+        if not db_path.exists():
+            return
+        with self._db_lock:
+            try:
+                if self._observer_conn is None:
+                    uri = f"{db_path.resolve().as_uri()}?mode=ro"
+                    self._observer_conn = sqlite3.connect(
+                        uri, uri=True, timeout=5.0, check_same_thread=False
+                    )
+                    row = self._observer_conn.execute("PRAGMA data_version").fetchone()
+                    self._last_data_version = int(row[0]) if row is not None else 0
+                    return
+                row = self._observer_conn.execute("PRAGMA data_version").fetchone()
+                cur_ver = int(row[0]) if row is not None else 0
+                if self._last_data_version is not None and cur_ver != self._last_data_version:
+                    self._cache.clear()
+                self._last_data_version = cur_ver
+            except sqlite3.Error:
+                if self._observer_conn is not None:
+                    with contextlib.suppress(sqlite3.Error):
+                        self._observer_conn.close()
+                    self._observer_conn = None
+                    self._last_data_version = None
 
     def summarize_run(
         self, run: CanonicalRun, *, has_attributions: bool | None = None
@@ -98,6 +142,7 @@ class ProjectionService:
         is_reference: bool | None = None,
         player_id: str | None = None,
     ) -> RunListResponseDTO:
+        self._sync_external_db_changes()
         runs = self.store.list_runs(
             comparability_key=comparability_key,
             is_reference=is_reference,
@@ -128,6 +173,7 @@ class ProjectionService:
         return RunListResponseDTO(runs=summaries, comparability_groups=groups)
 
     def get_run_detail(self, run_id: str) -> RunDetailDTO:
+        self._sync_external_db_changes()
         run = self.store.load_run(run_id)
         return RunDetailDTO(
             run=self.summarize_run(run),
@@ -190,17 +236,19 @@ class ProjectionService:
             player_run.outcome.total_time_ms,
             snap_key,
         )
-        cached = self._cache.get(cache_key)
-        if cached is not None:
-            self._cache.move_to_end(cache_key)
-            return cached
+        with self._db_lock:
+            cached = self._cache.get(cache_key)
+            if cached is not None:
+                self._cache.move_to_end(cache_key)
+                return cached
 
         aligned = align_run_to_track(player_run, track)
         seg_outcomes = compute_segment_outcomes(player_run, aligned, segments)
         entry = (track, segments, aligned, seg_outcomes)
-        self._cache[cache_key] = entry
-        if len(self._cache) > self._cache_size:
-            self._cache.popitem(last=False)
+        with self._db_lock:
+            self._cache[cache_key] = entry
+            if len(self._cache) > self._cache_size:
+                self._cache.popitem(last=False)
         return entry
 
     def build_run_projection(
@@ -211,6 +259,7 @@ class ProjectionService:
         sample_step_m: int = 1,
     ) -> RunProjectionDTO:
         """Build complete read-only spatial, segment, attribution, and report DTOs."""
+        self._sync_external_db_changes()
         player_run = self.store.load_run(run_id)
         comp_key = player_run.context.comparability_key()
         explicit_refs = bool(reference_run_ids)
@@ -334,6 +383,7 @@ class ProjectionService:
     def get_weakness_summary(
         self, *, player_id: str, comparability_key: str
     ) -> WeaknessSummaryDTO:
+        self._sync_external_db_changes()
         raw = self.store.get_player_weakness_summary(
             player_id=player_id, comparability_key=comparability_key
         )

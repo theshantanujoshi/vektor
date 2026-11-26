@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Database, Menu, RefreshCw, Search, X } from "lucide-react";
 import { ApiClientError } from "./api/client";
 import {
@@ -7,6 +8,7 @@ import {
   useProjection,
   usePublicSources,
   useRuns,
+  useWatcherStatus,
   useWeaknesses,
 } from "./api/queries";
 import { AttributionPanel } from "./components/AttributionPanel";
@@ -16,6 +18,7 @@ import { RunSelectorSidebar, type DashboardSection } from "./components/RunSelec
 import { SegmentScorecardsPanel } from "./components/SegmentScorecardsPanel";
 import { SpatialTelemetryCharts } from "./components/SpatialTelemetryCharts";
 import { TrackCorridorMap } from "./components/TrackCorridorMap";
+import { WatcherManagerPanel } from "./components/WatcherManagerPanel";
 import { WeaknessHistoryPanel } from "./components/WeaknessHistoryPanel";
 import { useSyncedProgress } from "./hooks/useSyncedProgress";
 
@@ -29,12 +32,16 @@ const SECTION_LABELS: Record<DashboardSection, string> = {
 
 export function App() {
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const queryClient = useQueryClient();
+  const lastWatcherRevRef = useRef<number | null>(null);
+  const lastIngestedRef = useRef<number | null>(null);
   const [selectedCompKey, setSelectedCompKey] = useState<string | null>(null);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<DashboardSection>("overview");
   const [searchQuery, setSearchQuery] = useState("");
   const [stepM, setStepM] = useState(1);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [watcherPanelOpen, setWatcherPanelOpen] = useState(false);
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
 
@@ -42,8 +49,26 @@ export function App() {
 
   const healthQ = useHealth();
   const runsQ = useRuns();
+  const watcherQ = useWatcherStatus();
   const runs = runsQ.data?.runs ?? [];
   const groups = runsQ.data?.comparability_groups ?? [];
+
+  useEffect(() => {
+    const data = watcherQ.data;
+    if (!data) return;
+    const ingestedCount = data.counts_by_status.ingested ?? 0;
+    const revChanged =
+      lastWatcherRevRef.current !== null && data.revision !== lastWatcherRevRef.current;
+    const countChanged =
+      lastIngestedRef.current !== null && ingestedCount !== lastIngestedRef.current;
+    lastWatcherRevRef.current = data.revision;
+    lastIngestedRef.current = ingestedCount;
+    if (revChanged || countChanged) {
+      void queryClient.invalidateQueries({ queryKey: ["runs"] });
+      void queryClient.invalidateQueries({ queryKey: ["hypotheses"] });
+      void queryClient.invalidateQueries({ queryKey: ["weaknesses"] });
+    }
+  }, [watcherQ.data, queryClient]);
 
   useEffect(() => {
     if (!selectedRunId && runs.length > 0) {
@@ -195,6 +220,45 @@ export function App() {
           </div>
 
           <div className="flex shrink-0 items-center gap-2 text-xs text-[#4B5563]">
+            {watcherQ.data && (() => {
+              const w = watcherQ.data;
+              const failedCount = w.counts_by_status.failed ?? 0;
+              const isPaused = w.state === "paused";
+              const isRunning = w.mode !== "disabled" && !isPaused && w.state !== "error";
+              const dotCls =
+                failedCount > 0 || w.state === "error"
+                  ? "bg-[#E11D48]"
+                  : isRunning
+                    ? "bg-[#10B981]"
+                    : isPaused
+                      ? "bg-[#F59E0B]"
+                      : "bg-[#9CA3AF]";
+              const labelText =
+                w.mode === "external"
+                  ? `Watcher: External (${w.sources.length})`
+                  : w.mode === "embedded"
+                    ? isPaused
+                      ? "Watcher: Paused"
+                      : `Watcher: Active (${w.sources.length})`
+                    : "Watcher: Off";
+              return (
+                <button
+                  type="button"
+                  aria-expanded={watcherPanelOpen}
+                  aria-controls="watcher-manager-panel"
+                  onClick={() => setWatcherPanelOpen((prev) => !prev)}
+                  className="vk-btn inline-flex min-h-[32px] items-center gap-1.5 rounded-full border border-[#E6E8EE] bg-[#F8F9FB] px-3 py-1 text-[11px] font-medium text-[#111827] hover:bg-[#F2F4F7]"
+                >
+                  <span className={`h-2 w-2 shrink-0 rounded-full ${dotCls}`} aria-hidden="true" />
+                  <span className="whitespace-nowrap font-mono tabular-nums">{labelText}</span>
+                  {failedCount > 0 && (
+                    <span className="rounded-full bg-[#FFF1F2] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#9F1239] tabular-nums">
+                      {failedCount} failed
+                    </span>
+                  )}
+                </button>
+              );
+            })()}
             {activeCompKey && (
               <span className="hidden rounded-full border border-[#E6E8EE] bg-[#F8F9FB] px-2.5 py-1 font-mono text-[11px] font-medium text-[#374151] sm:inline-block">
                 key: {activeCompKey.slice(0, 10)}
@@ -224,6 +288,17 @@ export function App() {
             }}
             onError={setBannerError}
           />
+
+          {watcherPanelOpen && watcherQ.data && (
+            <WatcherManagerPanel
+              status={watcherQ.data}
+              onSelectRun={(runId) => {
+                setAnalyzeError(null);
+                setSelectedRunId(runId);
+              }}
+              onClose={() => setWatcherPanelOpen(false)}
+            />
+          )}
 
           {activeSection !== "overview" && (
             <div className="flex items-center justify-between rounded-[10px] border border-[#E6E8EE] bg-white px-3.5 py-2 text-xs">

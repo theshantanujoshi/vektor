@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import tempfile
 from pathlib import Path
 from typing import Annotated, Any
@@ -21,18 +22,35 @@ from vektor.pipeline import (
     verify_hypothesis_on_runs,
 )
 from vektor.storage.store import LocalRunStore
+from vektor.watcher.db import (
+    WatcherStore,
+    default_openplanet_runs_dir,
+    normalize_path,
+    normalize_path_str,
+)
+from vektor.watcher.locking import WatcherLock
 from vektor.web.dtos import (
     AnalysisResultDTO,
     AnalyzeRequestDTO,
+    CreateWatchSourceRequest,
     HealthDTO,
     HypothesisViewDTO,
+    IngestReceiptDTO,
+    RescanResponseDTO,
+    RetryReceiptsRequest,
+    RetryReceiptsResponseDTO,
     RunDetailDTO,
     RunListResponseDTO,
     RunProjectionDTO,
     RunSummaryDTO,
     SyntheticSeedRequest,
     SyntheticSeedResponseDTO,
+    UpdateWatchSourceRequest,
     VerifyRequestDTO,
+    WatcherModeLiteral,
+    WatcherStateLiteral,
+    WatcherStatusDTO,
+    WatchSourceDTO,
     WeaknessSummaryDTO,
 )
 from vektor.web.projections import ProjectionService
@@ -63,6 +81,122 @@ def _get_store(request: Request) -> LocalRunStore:
 
 def _get_projections(request: Request) -> ProjectionService:
     return request.app.state.projections  # type: ignore[no-any-return]
+
+
+def _get_watcher_store(request: Request) -> WatcherStore:
+    return request.app.state.watcher_store  # type: ignore[no-any-return]
+
+
+def _source_to_dto(src: Any) -> WatchSourceDTO:
+    return WatchSourceDTO(
+        source_id=src.source_id,
+        root_path=src.root_path,
+        label=src.label,
+        role=src.role,
+        recursive=src.recursive,
+        enabled=src.enabled,
+        auto_analyze=src.auto_analyze,
+        scan_existing=src.scan_existing,
+        is_default_openplanet=src.is_default_openplanet,
+        exists_on_disk=Path(src.root_path).is_dir(),
+        created_at=src.created_at,
+        updated_at=src.updated_at,
+    )
+
+
+def _resolve_watcher_mode_state(
+    request: Request,
+) -> tuple[WatcherModeLiteral, WatcherStateLiteral, int | None, int, str | None, str | None]:
+    wstore = _get_watcher_store(request)
+    rt = wstore.get_runtime_state()
+    service = getattr(request.app.state, "watcher_service", None)
+    lock_obj: WatcherLock | None = getattr(request.app.state, "watcher_lock", None)
+    counts = wstore.count_receipts_by_status()
+
+    if service is not None and service.is_running:
+        state: WatcherStateLiteral = "paused" if service.is_paused else rt.state
+        if state == "disabled":
+            state = "running"
+        return (
+            "embedded",
+            state,
+            os.getpid(),
+            service.pending_count(),
+            rt.last_scan_at,
+            rt.last_error,
+        )
+
+    owner = WatcherLock.inspect_owner(lock_obj.lock_path) if lock_obj is not None else None
+    if owner is not None:
+        ext_state: WatcherStateLiteral = (
+            rt.state if rt.state in ("running", "paused", "error") else "observer"
+        )
+        return (
+            "external",
+            ext_state,
+            owner.pid,
+            counts.get("pending_settle", 0),
+            rt.last_scan_at,
+            rt.last_error,
+        )
+
+    return (
+        "disabled",
+        "disabled",
+        None,
+        counts.get("pending_settle", 0),
+        rt.last_scan_at,
+        rt.last_error,
+    )
+
+
+def _build_watcher_status(request: Request) -> WatcherStatusDTO:
+    wstore = _get_watcher_store(request)
+    sources = wstore.list_sources()
+    receipts = wstore.list_receipts(limit=40)
+    counts = wstore.count_receipts_by_status()
+    rt = wstore.get_runtime_state()
+    mode, state, owner_pid, pending_cnt, last_scan_at, last_error = _resolve_watcher_mode_state(
+        request
+    )
+    default_dir: Path = getattr(
+        request.app.state, "openplanet_default_dir", default_openplanet_runs_dir()
+    )
+    default_norm = normalize_path_str(default_dir)
+    registered = any(normalize_path_str(s.root_path) == default_norm for s in sources)
+
+    return WatcherStatusDTO(
+        mode=mode,
+        state=state,
+        owner_pid=owner_pid,
+        revision=rt.revision,
+        last_scan_at=last_scan_at,
+        last_error=last_error,
+        active_pending_count=pending_cnt,
+        counts_by_status=counts,
+        openplanet_default_dir=default_norm,
+        openplanet_default_exists=default_dir.is_dir(),
+        openplanet_default_registered=registered,
+        sources=[_source_to_dto(s) for s in sources],
+        recent_receipts=[
+            IngestReceiptDTO(
+                source_path=r.source_path,
+                filename=Path(r.source_path).name,
+                source_id=r.source_id,
+                status=r.status,
+                run_id=r.run_id,
+                duplicate_of_path=r.duplicate_of_path,
+                is_reference=r.is_reference,
+                analysis_status=r.analysis_status,
+                attempt_count=r.attempt_count,
+                last_error=r.last_error,
+                source_missing=r.source_missing,
+                first_seen_at=r.first_seen_at,
+                updated_at=r.updated_at,
+            )
+            for r in receipts
+        ],
+    )
 
 
 def build_api_router() -> APIRouter:
@@ -354,5 +488,140 @@ def build_api_router() -> APIRouter:
     @router.get("/public-sources", response_model=list[PublicSourcePolicy])
     def list_public_sources(request: Request) -> list[PublicSourcePolicy]:
         return _get_store(request).list_public_sources()
+
+    # ------------------------------------------------------------------
+    # M2-B Live Watcher Operational Controls & Telemetry Receipts
+    # ------------------------------------------------------------------
+    @router.get("/watcher/status", response_model=WatcherStatusDTO)
+    def get_watcher_status(request: Request) -> WatcherStatusDTO:
+        return _build_watcher_status(request)
+
+    @router.post("/watcher/sources", status_code=201, response_model=WatchSourceDTO)
+    def add_watch_source(
+        request: Request, body: CreateWatchSourceRequest
+    ) -> WatchSourceDTO:
+        wstore = _get_watcher_store(request)
+        resolved = normalize_path(body.root_path)
+        if not resolved.exists() or not resolved.is_dir():
+            raise ApiError(
+                422,
+                "INVALID_WATCH_PATH",
+                f"Watch path must be an existing directory: {resolved}",
+            )
+        default_dir: Path = getattr(
+            request.app.state, "openplanet_default_dir", default_openplanet_runs_dir()
+        )
+        is_op_default = normalize_path_str(resolved) == normalize_path_str(default_dir)
+        rec = wstore.upsert_source(
+            resolved,
+            label=body.label,
+            role=body.role,
+            recursive=body.recursive,
+            enabled=body.enabled,
+            auto_analyze=body.auto_analyze,
+            scan_existing=body.scan_existing,
+            is_default_openplanet=is_op_default,
+        )
+        service = getattr(request.app.state, "watcher_service", None)
+        if service is not None and service.is_running:
+            service.trigger_rescan()
+        return _source_to_dto(rec)
+
+    @router.patch("/watcher/sources/{source_id}", response_model=WatchSourceDTO)
+    def update_watch_source(
+        request: Request,
+        source_id: str,
+        body: UpdateWatchSourceRequest,
+    ) -> WatchSourceDTO:
+        wstore = _get_watcher_store(request)
+        try:
+            rec = wstore.update_source(
+                source_id,
+                label=body.label,
+                role=body.role,
+                recursive=body.recursive,
+                enabled=body.enabled,
+                auto_analyze=body.auto_analyze,
+                scan_existing=body.scan_existing,
+            )
+        except KeyError as exc:
+            raise ApiError(404, "WATCH_SOURCE_NOT_FOUND", str(exc)) from exc
+
+        service = getattr(request.app.state, "watcher_service", None)
+        if service is not None and service.is_running:
+            service.trigger_rescan()
+        return _source_to_dto(rec)
+
+    @router.delete("/watcher/sources/{source_id}", response_model=WatcherStatusDTO)
+    def remove_watch_source(request: Request, source_id: str) -> WatcherStatusDTO:
+        wstore = _get_watcher_store(request)
+        try:
+            wstore.delete_source(source_id)
+        except KeyError as exc:
+            raise ApiError(404, "WATCH_SOURCE_NOT_FOUND", str(exc)) from exc
+        service = getattr(request.app.state, "watcher_service", None)
+        if service is not None and service.is_running:
+            service.trigger_rescan()
+        return _build_watcher_status(request)
+
+    @router.post("/watcher/pause", response_model=WatcherStatusDTO)
+    def pause_watcher(request: Request) -> WatcherStatusDTO:
+        mode, *_ = _resolve_watcher_mode_state(request)
+        service = getattr(request.app.state, "watcher_service", None)
+        if service is None or not service.is_running:
+            code = "WATCHER_EXTERNAL" if mode == "external" else "WATCHER_DISABLED"
+            msg = (
+                "Watcher is controlled by standalone `vektor watch` process."
+                if mode == "external"
+                else "Embedded watcher is disabled (`--no-watch`)."
+            )
+            raise ApiError(409, code, msg)
+        service.pause()
+        return _build_watcher_status(request)
+
+    @router.post("/watcher/resume", response_model=WatcherStatusDTO)
+    def resume_watcher(request: Request) -> WatcherStatusDTO:
+        mode, *_ = _resolve_watcher_mode_state(request)
+        service = getattr(request.app.state, "watcher_service", None)
+        if service is None or not service.is_running:
+            code = "WATCHER_EXTERNAL" if mode == "external" else "WATCHER_DISABLED"
+            msg = (
+                "Watcher is controlled by standalone `vektor watch` process."
+                if mode == "external"
+                else "Embedded watcher is disabled (`--no-watch`)."
+            )
+            raise ApiError(409, code, msg)
+        service.resume()
+        return _build_watcher_status(request)
+
+    @router.post("/watcher/rescan", response_model=RescanResponseDTO)
+    def rescan_watcher(request: Request) -> RescanResponseDTO:
+        mode, *_ = _resolve_watcher_mode_state(request)
+        service = getattr(request.app.state, "watcher_service", None)
+        if service is None or not service.is_running:
+            code = "WATCHER_EXTERNAL" if mode == "external" else "WATCHER_DISABLED"
+            msg = (
+                "Cannot force immediate sweep while external `vektor watch` owns the watcher lock."
+                if mode == "external"
+                else "Embedded watcher is disabled (`--no-watch`)."
+            )
+            raise ApiError(409, code, msg)
+        service.trigger_rescan()
+        return RescanResponseDTO(triggered=True, watcher_mode="embedded")
+
+    @router.post("/watcher/receipts/retry", response_model=RetryReceiptsResponseDTO)
+    def retry_watcher_receipts(
+        request: Request,
+        body: RetryReceiptsRequest | None = None,
+    ) -> RetryReceiptsResponseDTO:
+        wstore = _get_watcher_store(request)
+        mode, *_ = _resolve_watcher_mode_state(request)
+        service = getattr(request.app.state, "watcher_service", None)
+        targets = body.source_paths if body else None
+        if service is not None and service.is_running:
+            requeued = service.enqueue_retry(targets)
+        else:
+            requeued = wstore.reset_receipts_for_retry(targets)
+        return RetryReceiptsResponseDTO(requeued_paths=requeued, watcher_mode=mode)
 
     return router

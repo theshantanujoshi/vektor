@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +14,13 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from vektor.storage.store import LocalRunStore
+from vektor.watcher.db import (
+    WatcherStore,
+    configure_wal_sqlite,
+    default_openplanet_runs_dir,
+)
+from vektor.watcher.locking import WatcherLock
+from vektor.watcher.service import TelemetryWatcherService
 from vektor.web.dtos import ErrorDetail, ErrorEnvelope
 from vektor.web.projections import ProjectionService
 from vektor.web.routes import ApiError, build_api_router
@@ -27,21 +35,65 @@ def create_app(
     data_dir: Path | None = None,
     static_dir: Path | None = None,
     max_upload_bytes: int = _DEFAULT_MAX_UPLOAD_BYTES,
+    enable_watcher: bool = True,
+    watcher_scan_existing: bool = True,
+    watcher_settle_seconds: float = 1.75,
+    openplanet_default_dir: Path | None = None,
 ) -> FastAPI:
-    """Create the local-first vektor M2-A FastAPI application."""
+    """Create the local-first vektor M2 FastAPI application."""
     resolved_store = store or LocalRunStore(data_dir)
+    configure_wal_sqlite(resolved_store.db_path)
     resolved_static = Path(static_dir) if static_dir is not None else _DEFAULT_STATIC_DIR
+    resolved_op_default = (
+        Path(openplanet_default_dir)
+        if openplanet_default_dir is not None
+        else default_openplanet_runs_dir()
+    )
+    watcher_store = WatcherStore(resolved_store.base_dir)
+    watcher_lock = WatcherLock(resolved_store.base_dir / "watcher.lock", mode="embedded")
+    projections = ProjectionService(resolved_store)
+
+    @asynccontextmanager
+    async def lifespan(fastapi_app: FastAPI):
+        service: TelemetryWatcherService | None = None
+        if enable_watcher:
+            watcher_store.ensure_openplanet_default_source(resolved_op_default)
+            if watcher_lock.acquire():
+                service = TelemetryWatcherService(
+                    run_store=resolved_store,
+                    watcher_store=watcher_store,
+                    owner_mode="embedded",
+                    settle_seconds=watcher_settle_seconds,
+                    scan_existing_default=watcher_scan_existing,
+                    on_ingested=lambda _rid: projections.invalidate(),
+                )
+                service.start()
+                fastapi_app.state.watcher_service = service
+        try:
+            yield
+        finally:
+            if service is not None:
+                service.stop()
+                fastapi_app.state.watcher_service = None
+                watcher_lock.release()
+            projections.close()
 
     app = FastAPI(
         title="vektor Local Dashboard API",
-        version="0.2.0-m2a",
+        version="0.3.0-m2b",
         docs_url="/api/docs",
         openapi_url="/api/openapi.json",
+        lifespan=lifespan,
     )
     app.state.store = resolved_store
-    app.state.projections = ProjectionService(resolved_store)
+    app.state.projections = projections
     app.state.static_dir = resolved_static
     app.state.max_upload_bytes = max_upload_bytes
+    app.state.watcher_store = watcher_store
+    app.state.watcher_lock = watcher_lock
+    app.state.watcher_service = None
+    app.state.enable_watcher = enable_watcher
+    app.state.openplanet_default_dir = resolved_op_default
 
     # Restrict CORS strictly to local Vite development origins.
     app.add_middleware(
@@ -51,7 +103,7 @@ def create_app(
             "http://localhost:5173",
         ],
         allow_credentials=False,
-        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["*"],
     )
 

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import os
+import signal
 import tempfile
+import time
 from pathlib import Path
 from typing import Annotated
 
@@ -25,6 +28,14 @@ from vektor.pipeline import (
     verify_hypothesis_on_runs,
 )
 from vektor.storage.store import LocalRunStore
+from vektor.watcher.db import (
+    WatcherStore,
+    WatchRole,
+    configure_wal_sqlite,
+    normalize_path,
+)
+from vektor.watcher.locking import WatcherLock
+from vektor.watcher.service import TelemetryWatcherService
 
 app = typer.Typer(
     name="vektor",
@@ -262,6 +273,147 @@ def fetch_tmx(
 
 
 @app.command()
+def watch(
+    watch_dir: Annotated[
+        list[Path] | None,
+        typer.Option("--watch-dir", help="Directory to watch (repeatable)."),
+    ] = None,
+    role: Annotated[
+        str,
+        typer.Option(
+            "--role",
+            help="Classification role for registered --watch-dir: auto|player|reference.",
+        ),
+    ] = "auto",
+    auto_analyze: Annotated[
+        bool,
+        typer.Option(
+            "--auto-analyze/--no-auto-analyze",
+            help="Analyze newly ingested player runs when comparable references exist.",
+        ),
+    ] = False,
+    scan_existing: Annotated[
+        bool,
+        typer.Option(
+            "--scan-existing/--new-only",
+            help="Ingest existing unsettled files at startup vs wait for new writes.",
+        ),
+    ] = True,
+    recursive: Annotated[
+        bool,
+        typer.Option(
+            "--recursive/--no-recursive",
+            help="Recursively watch subdirectories (recommended for Openplanet runs/).",
+        ),
+    ] = True,
+    once: Annotated[
+        bool,
+        typer.Option("--once", help="Run a single reconciliation + settle pass and exit."),
+    ] = False,
+    settle_seconds: Annotated[
+        float,
+        typer.Option(
+            "--settle-seconds",
+            help="Quiet debounce window in seconds before ingesting modified files.",
+        ),
+    ] = 1.75,
+    data_dir: Annotated[
+        Path | None, typer.Option("--data-dir", help="Override VEKTOR_HOME directory.")
+    ] = None,
+) -> None:
+    """Run the standalone telemetry folder watcher enforcing M2-B readiness & receipts."""
+    if role not in ("auto", "player", "reference"):
+        console.print(f"[red]Invalid role '{role}'. Expected auto, player, or reference.[/red]")
+        raise typer.Exit(code=2)
+    typed_role: WatchRole = role  # type: ignore[assignment]
+
+    store = LocalRunStore(data_dir)
+    configure_wal_sqlite(store.db_path)
+    wstore = WatcherStore(store.base_dir)
+
+    if watch_dir:
+        for raw_dir in watch_dir:
+            resolved = normalize_path(raw_dir)
+            if not resolved.exists() or not resolved.is_dir():
+                console.print(f"[red]Watch path is not an existing directory:[/red] {resolved}")
+                raise typer.Exit(code=2)
+            wstore.upsert_source(
+                resolved,
+                role=typed_role,
+                recursive=recursive,
+                enabled=True,
+                auto_analyze=auto_analyze,
+                scan_existing=scan_existing,
+            )
+    else:
+        wstore.ensure_openplanet_default_source()
+
+    lock = WatcherLock(store.base_dir / "watcher.lock", mode="external")
+    if not lock.acquire():
+        owner = WatcherLock.inspect_owner(lock.lock_path)
+        owner_desc = f"PID {owner.pid} ({owner.mode})" if owner is not None else "another process"
+        console.print(
+            f"[red]Watcher lock is already held by {owner_desc}.[/red] "
+            "Stop the active watcher (`vektor ui` or another `vektor watch`) first."
+        )
+        raise typer.Exit(code=1)
+
+    service = TelemetryWatcherService(
+        run_store=store,
+        watcher_store=wstore,
+        owner_mode="external",
+        settle_seconds=settle_seconds,
+        scan_existing_default=scan_existing,
+    )
+    try:
+        if once:
+            counts = service.run_once(wait_for_settle=True)
+            console.print(
+                f"Watcher pass complete ({store.base_dir}): "
+                f"ingested={counts['ingested']}, duplicate={counts['duplicate']}, "
+                f"ignored={counts['ignored']}, failed={counts['failed']}, "
+                f"pending={counts['pending']}"
+            )
+            return
+
+        sources = wstore.list_sources(enabled_only=True)
+        console.print(
+            f"Watching {len(sources)} source(s) (PID={os.getpid()}, data_dir={store.base_dir}). "
+            "Press Ctrl+C to stop."
+        )
+        for src in sources:
+            console.print(
+                f"  • {src.root_path} [dim](role={src.role}, auto_analyze={src.auto_analyze})[/dim]"
+            )
+
+        stop_requested = False
+
+        def _handle_sig(_signum: int, _frame: object) -> None:
+            nonlocal stop_requested
+            stop_requested = True
+
+        prev_int = signal.getsignal(signal.SIGINT)
+        prev_term = signal.getsignal(signal.SIGTERM) if hasattr(signal, "SIGTERM") else None
+        signal.signal(signal.SIGINT, _handle_sig)
+        if hasattr(signal, "SIGTERM"):
+            signal.signal(signal.SIGTERM, _handle_sig)
+
+        service.start()
+        try:
+            while not stop_requested and service.is_running:
+                time.sleep(0.3)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            signal.signal(signal.SIGINT, prev_int)
+            if prev_term is not None and hasattr(signal, "SIGTERM"):
+                signal.signal(signal.SIGTERM, prev_term)
+            service.stop()
+    finally:
+        lock.release()
+
+
+@app.command()
 def ui(
     host: Annotated[str, typer.Option(help="Local bind host.")] = "127.0.0.1",
     port: Annotated[int, typer.Option(help="Local HTTP port.")] = 8420,
@@ -274,6 +426,17 @@ def ui(
     reload: Annotated[
         bool, typer.Option("--reload", help="Enable auto-reload for API development.")
     ] = False,
+    watch_enabled: Annotated[
+        bool,
+        typer.Option("--watch/--no-watch", help="Run embedded folder watcher inside `vektor ui`."),
+    ] = True,
+    scan_existing: Annotated[
+        bool,
+        typer.Option(
+            "--scan-existing/--new-only",
+            help="Scan pre-existing unsettled files at startup.",
+        ),
+    ] = True,
 ) -> None:
     """Launch the local vektor web dashboard and API server."""
     from vektor.web.server import run_ui_server
@@ -284,4 +447,6 @@ def ui(
         data_dir=data_dir,
         open_browser=open_browser,
         reload=reload,
+        enable_watcher=watch_enabled,
+        watcher_scan_existing=scan_existing,
     )

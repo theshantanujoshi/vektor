@@ -333,3 +333,85 @@ export interface HealthDTO {
   spa_built: boolean;
   supported_games: string[];
 }
+
+export type WatchRole = "auto" | "player" | "reference";
+export type ReceiptStatus = "pending_settle" | "ingested" | "duplicate" | "failed" | "ignored";
+export type AnalysisStatus = "not_requested" | "analyzed" | "skipped_no_refs" | "failed";
+export type WatcherMode = "embedded" | "external" | "disabled";
+export type WatcherState = "running" | "paused" | "observer" | "disabled" | "error";
+
+export interface WatchSourceDTO {
+  source_id: string;
+  root_path: string;
+  label: string;
+  role: WatchRole;
+  recursive: boolean;
+  enabled: boolean;
+  auto_analyze: boolean;
+  scan_existing: boolean;
+  is_default_openplanet: boolean;
+  exists_on_disk: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateWatchSourcePayload {
+  root_path: string;
+  label?: string;
+  role?: WatchRole;
+  recursive?: boolean;
+  enabled?: boolean;
+  auto_analyze?: boolean;
+  scan_existing?: boolean;
+}
+
+export interface UpdateWatchSourcePayload {
+  label?: string;
+  role?: WatchRole;
+  recursive?: boolean;
+  enabled?: boolean;
+  auto_analyze?: boolean;
+  scan_existing?: boolean;
+}
+
+export interface IngestReceiptDTO {
+  source_path: string;
+  filename: string;
+  source_id: string;
+  status: ReceiptStatus;
+  run_id: string | null;
+  duplicate_of_path: string | null;
+  is_reference: boolean | null;
+  analysis_status: AnalysisStatus;
+  attempt_count: number;
+  last_error: string | null;
+  source_missing: boolean;
+  first_seen_at: string;
+  updated_at: string;
+}
+
+export interface WatcherStatusDTO {
+  mode: WatcherMode;
+  state: WatcherState;
+  owner_pid: number | null;
+  revision: number;
+  last_scan_at: string | null;
+  last_error: string | null;
+  active_pending_count: number;
+  counts_by_status: Record<string, number>;
+  openplanet_default_dir: string;
+  openplanet_default_exists: boolean;
+  openplanet_default_registered: boolean;
+  sources: WatchSourceDTO[];
+  recent_receipts: IngestReceiptDTO[];
+}
+
+export interface RetryReceiptsResponseDTO {
+  requeued_paths: string[];
+  watcher_mode: WatcherMode;
+}
+
+export interface RescanResponseDTO {
+  triggered: boolean;
+  watcher_mode: WatcherMode;
+}

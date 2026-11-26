@@ -258,6 +258,32 @@ describe("App full 7-step UI loop", () => {
           { status: 200 },
         );
       }
+      if (url.startsWith("/api/watcher/status")) {
+        return new Response(
+          JSON.stringify({
+            mode: "embedded",
+            state: "running",
+            owner_pid: 1234,
+            revision: 1,
+            last_scan_at: null,
+            last_error: null,
+            active_pending_count: 0,
+            counts_by_status: {
+              pending_settle: 0,
+              ingested: 0,
+              duplicate: 0,
+              failed: 0,
+              ignored: 0,
+            },
+            openplanet_default_dir: "D:/OpenplanetNext/PluginStorage/vektor/runs",
+            openplanet_default_exists: false,
+            openplanet_default_registered: false,
+            sources: [],
+            recent_receipts: [],
+          }),
+          { status: 200 },
+        );
+      }
       if (url.startsWith("/api/runs/synthetic-seed")) {
         const body = JSON.parse(String(init?.body ?? "{}"));
         if (body.scenario === "baseline_suite") {
