@@ -22,6 +22,16 @@ uv run pytest -v
 uv run vektor demo
 ```
 
+## Trackmania (2020) & Openplanet Prerequisites
+
+vektor targets **Trackmania (2020)** on Windows via **Openplanet** (*Openplanet Next*):
+
+1. **Trackmania (2020):** Install the free **Starter Access** edition from Ubisoft Connect (`trackmania.com`), Steam, or the Epic Games Store.
+2. **Openplanet Next:** Close Trackmania, install Openplanet from [openplanet.dev/download](https://openplanet.dev/download), then launch Trackmania once to initialize `%USERPROFILE%\OpenplanetNext\`.
+3. **Built-in Dependency:** `plugins/openplanet_vektor/info.toml` depends only on `VehicleState`, which ships bundled with Openplanet.
+
+See [docs/openplanet_setup.md](docs/openplanet_setup.md) for Windows plugin setup, `F3` overlay usage, and capture storage paths.
+
 ## M1-A–D CLI & Openplanet Capture
 
 - **Ingest telemetry (Openplanet JSONL, TMDojo CSV/JSON, TMTAS JSON):**
