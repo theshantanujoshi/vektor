@@ -45,3 +45,16 @@ See [docs/openplanet_setup.md](docs/openplanet_setup.md) for Windows plugin setu
 - **Fetch public TMX reference metadata & replay under non-ML policy:**
   `uv run vektor fetch-tmx <track_id>`
 - **Openplanet 60 Hz capture plugin:** Copy [plugins/openplanet_vektor](plugins/openplanet_vektor) to `OpenplanetNext\Plugins\vektor` to record live runs and spectated ghosts locally to `PluginStorage\vektor\runs\<map_uid>\<run_id>.jsonl`.
+
+## M2 Local UI, Folder Watcher & Overlay HUD
+
+- **Launch local web dashboard & embedded folder watcher (`http://127.0.0.1:8420`):**
+  `uv run vektor ui [--no-watch] [--scan-existing/--new-only]`
+- **Run standalone headless folder watcher (`watcher.db` + `watcher.lock`):**
+  `uv run vektor watch [--watch-dir <dir>] [--role auto|player|reference] [--once]`
+  *(When `vektor watch` holds `watcher.lock`, `vektor ui` automatically starts in external observer mode and picks up external database commits via SQLite `PRAGMA data_version`.)*
+- **Compile & inspect a read-only `(map_uid, ruleset)` overlay brief:**
+  `uv run vektor overlay brief --map-uid <uid> [--ruleset standard_no_tas] [--json]`
+- **Replay a stored run offline through the M2-C HUD state machine:**
+  `uv run vektor overlay preview --run-id <run_id> [--json]`
+- **Operator HUD pinning:** Pin a `(comparability_key, hypothesis_id)` focus cue in the dashboard's **Overlay HUD** panel without altering `vektor.db` or `watcher.db`; preferences persist isolated in `~/.vektor/overlay_prefs.json`.
