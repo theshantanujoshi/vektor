@@ -16,3 +16,8 @@ tmp/
 frontend/node_modules/
 frontend/dist/
 src/vektor/web/static/
+OpenplanetNext/
+PluginStorage/
+*.Replay.Gbx
+*.Challenge.Gbx
+*.Gbx.bak
