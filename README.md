@@ -57,4 +57,8 @@ See [docs/openplanet_setup.md](docs/openplanet_setup.md) for Windows plugin setu
   `uv run vektor overlay brief --map-uid <uid> [--ruleset standard_no_tas] [--json]`
 - **Replay a stored run offline through the M2-C HUD state machine:**
   `uv run vektor overlay preview --run-id <run_id> [--json]`
+- **Stream live Trackmania telemetry via Openplanet `Data Sender` (free Starter Access, Regular mode):**
+  `uv run vektor overlay live [--map-uid <uid>] [--hud/--no-hud]`
+  *(Runs `OverlayStateMachine` live, displays a click-through Windows topmost HUD over Borderless Trackmania, and saves 60 Hz JSONL runs to Openplanet `runs/`. Requires `MLHook` + `MLFeed: Race Data` for automatic map detection, countdown, and finish events.)*
 - **Operator HUD pinning:** Pin a `(comparability_key, hypothesis_id)` focus cue in the dashboard's **Overlay HUD** panel without altering `vektor.db` or `watcher.db`; preferences persist isolated in `~/.vektor/overlay_prefs.json`.
+- **Single-thread OpenBLAS resource-safety default:** `vektor.__init__` defaults `OPENBLAS_NUM_THREADS=1` unless already set in the environment so NumPy/SciPy imports do not exhaust virtual commit memory on Windows systems running Trackmania concurrently.

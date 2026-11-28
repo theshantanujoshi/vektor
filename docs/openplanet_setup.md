@@ -4,11 +4,13 @@ This guide covers installing **Openplanet Next** for Trackmania (2020) and linki
 
 ## 1. Install Trackmania (2020) & Openplanet Next
 
-1. Install **Trackmania (2020)** (free Starter Access suffices for solo time trials and local ghost references) via Ubisoft Connect, Steam, or the Epic Games Store.
+1. Install **Trackmania (2020)** (**Starter Access** works free with signed Openplanet Plugin Manager plugins such as **Data Sender**; **Club Access** is required by Openplanet only if switching Signature Mode to **Developer** to load unsigned local [plugins/openplanet_vektor](../plugins/openplanet_vektor)).
 2. Ensure Trackmania is completely closed.
-3. Download and run the Openplanet installer from [openplanet.dev/download](https://openplanet.dev/download), pointing it at your Trackmania installation folder.
+3. Download and run the Openplanet installer from [openplanet.dev/download](https://openplanet.dev/download), pointing it at your Trackmania installation folder (`Trackmania.exe`).
 4. Launch Trackmania once until you reach the main menu, then press **`F3`** to confirm the Openplanet overlay bar opens cleanly.
-5. Verify **`VehicleState`** is present (it ships bundled with Openplanet Next and is declared in [info.toml](../plugins/openplanet_vektor/info.toml)).
+5. **Recommended $0 Starter Access Bridge (`Data Sender`):**
+   - Inside `F3 → PlugIn Manager`, install **`Data Sender`** (and optional **`MLHook`** + **`MLFeed: Race Data`** for automatic `map_uid`, countdown, and finish events).
+   - Switch Trackmania Display Mode to **Borderless Windowed**, then run `uv run vektor overlay live` alongside `uv run vektor ui` to drive `OverlayStateMachine` live and capture 60 Hz JSONL runs automatically with zero Club Access fee.
 
 ## 2. Link the Vektor Plugin Folder
 
