@@ -23,10 +23,15 @@ from vektor.adapters.trackmania.synthetic import (
     generate_synthetic_suite,
 )
 from vektor.overlay import (
+    DataSenderClient,
+    DataSenderConfig,
+    DataSenderSession,
+    LiveHudSnapshot,
     OverlayNoReferencesError,
     OverlayNotFoundError,
     OverlayPrefsStore,
     OverlayValidationError,
+    Win32OverlayHud,
     compile_overlay_brief,
     simulate_overlay_on_run,
 )
@@ -40,6 +45,7 @@ from vektor.watcher.db import (
     WatcherStore,
     WatchRole,
     configure_wal_sqlite,
+    default_openplanet_runs_dir,
     normalize_path,
 )
 from vektor.watcher.locking import WatcherLock
@@ -613,3 +619,112 @@ def overlay_preview(
         console.print(tbl)
     else:
         console.print("[dim]No post-segment feedback flashes fired during replay.[/dim]")
+
+
+@overlay_app.command("live")
+def overlay_live(
+    host: Annotated[str, typer.Option(help="Openplanet DataSender TCP host.")] = "127.0.0.1",
+    port: Annotated[int, typer.Option(help="Openplanet DataSender TCP port.")] = 28765,
+    map_uid: Annotated[
+        str | None,
+        typer.Option("--map-uid", help="Fallback map UID if MLFeedRaceData is not installed."),
+    ] = None,
+    ruleset: Annotated[str, typer.Option("--ruleset", help="Ruleset isolation key.")] = (
+        "standard_no_tas"
+    ),
+    capture: Annotated[
+        bool,
+        typer.Option("--capture/--no-capture", help="Record 60 Hz JSONL runs automatically."),
+    ] = True,
+    capture_dir: Annotated[
+        Path | None,
+        typer.Option("--capture-dir", help="Override capture directory (defaults to Openplanet)."),
+    ] = None,
+    hud: Annotated[
+        bool,
+        typer.Option("--hud/--no-hud", help="Display click-through Windows topmost HUD."),
+    ] = True,
+    duration: Annotated[
+        float | None,
+        typer.Option("--duration", help="Optional max seconds to run before clean exit."),
+    ] = None,
+    data_dir: Annotated[
+        Path | None, typer.Option("--data-dir", help="Override VEKTOR_HOME directory.")
+    ] = None,
+) -> None:
+    """Stream live Trackmania telemetry via DataSender (Regular mode) into Vektor."""
+    store = LocalRunStore(data_dir)
+    prefs = OverlayPrefsStore(store.base_dir)
+    resolved_capture_dir = capture_dir or default_openplanet_runs_dir()
+    if capture:
+        resolved_capture_dir.mkdir(parents=True, exist_ok=True)
+        if resolved_capture_dir == default_openplanet_runs_dir():
+            WatcherStore(store.base_dir).ensure_openplanet_default_source(resolved_capture_dir)
+    cfg = DataSenderConfig(
+        host=host,
+        port=port,
+        map_uid_fallback=map_uid,
+        ruleset=ruleset,
+        auto_capture=capture,
+        capture_dir=resolved_capture_dir,
+    )
+    session = DataSenderSession(store, prefs, config=cfg)
+
+    hud_win: Win32OverlayHud | None = Win32OverlayHud() if hud else None
+    if hud_win is not None:
+        hud_win.start()
+
+    last_log_at = 0.0
+    warned_no_mlfeed = False
+    stop_requested = False
+
+    def _on_sig(_signum: int, _frame: object) -> None:
+        nonlocal stop_requested
+        stop_requested = True
+
+    prev_int = signal.getsignal(signal.SIGINT)
+    prev_term = signal.getsignal(signal.SIGTERM) if hasattr(signal, "SIGTERM") else None
+    signal.signal(signal.SIGINT, _on_sig)
+    if hasattr(signal, "SIGTERM"):
+        signal.signal(signal.SIGTERM, _on_sig)
+
+    def _handle_snapshot(snap: LiveHudSnapshot) -> None:
+        nonlocal last_log_at, warned_no_mlfeed
+        if hud_win is not None:
+            hud_win.update(snap)
+        if not snap.mlfeed_available and not warned_no_mlfeed and not map_uid:
+            warned_no_mlfeed = True
+            console.print(
+                "[yellow]MLFeedRaceData unavailable:[/yellow] install MLHook + MLFeedRaceData "
+                "in PlugIn Manager or pass --map-uid <uid> for map identification."
+            )
+        now = time.monotonic()
+        if now - last_log_at >= 1.5:
+            last_log_at = now
+            state = snap.frame.mode if snap.frame else ("vehicle" if snap.has_vehicle else "idle")
+            console.print(
+                f"[dim][{state}][/dim] map={snap.map_uid or '-'} "
+                f"brief={snap.brief_status} speed={snap.speed_kmh:.1f} km/h "
+                f"samples={snap.recording_samples}"
+            )
+
+    console.print(
+        f"Connecting to Openplanet DataSender at {host}:{port} "
+        f"(capture_dir={resolved_capture_dir}, hud={'on' if hud_win else 'off'}). "
+        "Press Ctrl+C to stop."
+    )
+    client = DataSenderClient(
+        session,
+        on_snapshot=_handle_snapshot,
+        stop_check=lambda: stop_requested,
+    )
+    try:
+        client.run(duration_s=duration)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        signal.signal(signal.SIGINT, prev_int)
+        if prev_term is not None and hasattr(signal, "SIGTERM"):
+            signal.signal(signal.SIGTERM, prev_term)
+        if hud_win is not None:
+            hud_win.close()
