@@ -1,29 +1,38 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   addWatchSource,
   analyzeRun,
   deleteWatchSource,
   fetchHealth,
   fetchHypotheses,
+  fetchHypothesisNarrations,
+  fetchNarratorStatus,
   fetchOverlayPrefs,
   fetchOverlayPreview,
   fetchPublicSources,
+  fetchRunNarrations,
   fetchRunProjection,
   fetchRuns,
   fetchWatcherStatus,
   fetchWeaknesses,
   ingestTelemetry,
+  narrateHypothesis,
+  narrateRun,
   pauseWatcher,
   pinOverlayContext,
   rescanWatcher,
   resumeWatcher,
   retryWatcherReceipts,
   seedSyntheticScenario,
+  updateNarratorConfig,
   updateWatchSource,
   verifyHypothesis,
 } from "./client";
 import type {
   CreateWatchSourcePayload,
+  NarrationRecord,
+  NarrateRequestPayload,
+  NarratorConfigUpdatePayload,
   OverlayPinPayload,
   UpdateWatchSourcePayload,
 } from "../types/vektor";
@@ -111,6 +120,7 @@ export function useAnalyzeMutation() {
       void qc.invalidateQueries({ queryKey: ["projection", vars.runId] });
       void qc.invalidateQueries({ queryKey: ["hypotheses"] });
       void qc.invalidateQueries({ queryKey: ["weaknesses"] });
+      void qc.invalidateQueries({ queryKey: ["run-narrations", vars.runId] });
     },
   });
 }
@@ -125,10 +135,11 @@ export function useVerifyMutation() {
       hypothesisId: string;
       followupRunIds: string[];
     }) => verifyHypothesis(hypothesisId, followupRunIds),
-    onSuccess: () => {
+    onSuccess: (_data, vars) => {
       void qc.invalidateQueries({ queryKey: ["hypotheses"] });
       void qc.invalidateQueries({ queryKey: ["projection"] });
       void qc.invalidateQueries({ queryKey: ["weaknesses"] });
+      void qc.invalidateQueries({ queryKey: ["hypothesis-narrations", vars.hypothesisId] });
     },
   });
 }
@@ -253,6 +264,98 @@ export function usePinOverlayMutation() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["overlay-prefs"] });
       void qc.invalidateQueries({ queryKey: ["overlay-preview"] });
+    },
+  });
+}
+
+function hasPendingNarration(items?: NarrationRecord[]): boolean {
+  if (!items || items.length === 0) return false;
+  return items[0].status === "queued" || items[0].status === "running";
+}
+
+export function useNarratorStatus() {
+  return useQuery({
+    queryKey: ["narrator-status"],
+    queryFn: fetchNarratorStatus,
+    staleTime: 15_000,
+    retry: false,
+  });
+}
+
+export function useUpdateNarratorConfigMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: NarratorConfigUpdatePayload) => updateNarratorConfig(payload),
+    onSuccess: (data) => {
+      qc.setQueryData(["narrator-status"], data);
+    },
+  });
+}
+
+export function useRunNarrations(runId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: ["run-narrations", runId],
+    queryFn: () => fetchRunNarrations(runId!),
+    enabled: enabled && Boolean(runId),
+    retry: false,
+    refetchInterval: (query) => (hasPendingNarration(query.state.data) ? 450 : false),
+  });
+}
+
+export function useNarrateRunMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ runId, payload }: { runId: string; payload?: NarrateRequestPayload }) =>
+      narrateRun(runId, payload),
+    onSuccess: (rec, vars) => {
+      qc.setQueryData<NarrationRecord[]>(["run-narrations", vars.runId], (prev = []) => [
+        rec,
+        ...prev.filter((x) => x.narration_id !== rec.narration_id),
+      ]);
+      void qc.invalidateQueries({ queryKey: ["run-narrations", vars.runId] });
+      void qc.invalidateQueries({ queryKey: ["narrator-status"] });
+    },
+  });
+}
+
+export function useHypothesesNarrationsMap(hypothesisIds: string[]) {
+  const queries = useQueries({
+    queries: hypothesisIds.map((hid) => ({
+      queryKey: ["hypothesis-narrations", hid],
+      queryFn: () => fetchHypothesisNarrations(hid),
+      retry: false,
+      refetchInterval: (query: { state: { data?: NarrationRecord[] } }) =>
+        hasPendingNarration(query.state.data) ? 450 : false,
+    })),
+  });
+
+  const byId: Record<string, NarrationRecord[]> = {};
+  hypothesisIds.forEach((hid, idx) => {
+    const data = queries[idx]?.data;
+    if (Array.isArray(data) && data.length > 0) {
+      byId[hid] = data;
+    }
+  });
+  return byId;
+}
+
+export function useNarrateHypothesisMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      hypothesisId,
+      payload,
+    }: {
+      hypothesisId: string;
+      payload?: NarrateRequestPayload;
+    }) => narrateHypothesis(hypothesisId, payload),
+    onSuccess: (rec, vars) => {
+      qc.setQueryData<NarrationRecord[]>(
+        ["hypothesis-narrations", vars.hypothesisId],
+        (prev = []) => [rec, ...prev.filter((x) => x.narration_id !== rec.narration_id)],
+      );
+      void qc.invalidateQueries({ queryKey: ["hypothesis-narrations", vars.hypothesisId] });
+      void qc.invalidateQueries({ queryKey: ["narrator-status"] });
     },
   });
 }

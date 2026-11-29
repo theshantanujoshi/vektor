@@ -541,3 +541,118 @@ export interface OverlayPinPayload {
   hypothesis_id?: string | null;
   clear?: boolean;
 }
+
+export type NarrationScope = "run_debrief" | "hypothesis_verify";
+
+export type NarrationStatus =
+  | "queued"
+  | "running"
+  | "ready"
+  | "fallback"
+  | "unavailable"
+  | "failed";
+
+export type EndpointProbeStatus =
+  | "ready"
+  | "model_not_configured"
+  | "model_unavailable"
+  | "endpoint_offline"
+  | "remote_rejected";
+
+export interface GroundingReport {
+  passed: boolean;
+  violations: string[];
+  repair_attempted: boolean;
+  fallback_used: boolean;
+  fallback_reason: string | null;
+}
+
+export interface RunDebriefActionCue {
+  segment_id: string;
+  hypothesis_id: string | null;
+  attribution_id: string | null;
+  action: string;
+  target_summary: string;
+}
+
+export interface RunDebriefStructuredOutput {
+  headline: string;
+  causal_summary: string;
+  priority_actions: RunDebriefActionCue[];
+  alternative_caveat: string | null;
+  confidence_note: string;
+}
+
+export interface HypothesisVerifyStructuredOutput {
+  headline: string;
+  verdict_explanation: string;
+  evidence_breakdown: string;
+  next_step: string;
+  caveat: string | null;
+}
+
+export interface NarrationRecord {
+  narration_id: string;
+  scope: NarrationScope;
+  target_id: string;
+  comparability_key: string;
+  input_hash: string;
+  prompt_version: string;
+  validator_version: string;
+  model_id: string;
+  base_url: string;
+  status: NarrationStatus;
+  is_stale: boolean;
+  structured_output:
+    | RunDebriefStructuredOutput
+    | HypothesisVerifyStructuredOutput
+    | Record<string, unknown>
+    | null;
+  rendered_markdown: string;
+  deterministic_markdown: string;
+  grounding: GroundingReport | null;
+  latency_ms: number | null;
+  error_code: string | null;
+  error_message: string | null;
+  attempt_count: number;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+}
+
+export interface NarratorStatusDTO {
+  provider: "openai_compatible";
+  base_url: string;
+  allow_remote: boolean;
+  endpoint_reachable: boolean;
+  model_configured: boolean;
+  model_id: string | null;
+  model_available: boolean;
+  available_models: string[];
+  status_code: EndpointProbeStatus;
+  detail: string;
+  timeout_s: number;
+  max_context_tokens: number;
+  max_output_tokens: number;
+  temperature: number;
+  queued_count: number;
+  running_count: number;
+  worker_active: boolean;
+}
+
+export interface NarratorConfigUpdatePayload {
+  base_url?: string;
+  model?: string | null;
+  allow_remote?: boolean;
+  timeout_s?: number;
+  max_context_tokens?: number;
+  max_output_tokens?: number;
+  temperature?: number;
+}
+
+export interface NarrateRequestPayload {
+  model?: string | null;
+  base_url?: string | null;
+  allow_remote?: boolean | null;
+  force?: boolean;
+}

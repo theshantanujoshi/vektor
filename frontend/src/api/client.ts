@@ -4,6 +4,10 @@ import type {
   CoachingHypothesis,
   CreateWatchSourcePayload,
   HealthDTO,
+  NarrateRequestPayload,
+  NarrationRecord,
+  NarratorConfigUpdatePayload,
+  NarratorStatusDTO,
   OverlayBrief,
   OverlayPinPayload,
   OverlayPrefs,
@@ -255,4 +259,61 @@ export function fetchOverlayPreview(
   return requestJson<OverlayPreviewDTO>(
     `/api/overlay/preview/${encodeURIComponent(runId)}${qs}`,
   );
+}
+
+export function fetchNarratorStatus(): Promise<NarratorStatusDTO> {
+  return requestJson<NarratorStatusDTO>("/api/narrator/status");
+}
+
+export function updateNarratorConfig(
+  payload: NarratorConfigUpdatePayload,
+): Promise<NarratorStatusDTO> {
+  return requestJson<NarratorStatusDTO>("/api/narrator/config", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function narrateRun(
+  runId: string,
+  payload: NarrateRequestPayload = {},
+): Promise<NarrationRecord> {
+  return requestJson<NarrationRecord>(`/api/runs/${encodeURIComponent(runId)}/narrate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchRunNarrations(runId: string): Promise<NarrationRecord[]> {
+  const data = await requestJson<unknown>(`/api/runs/${encodeURIComponent(runId)}/narrations`);
+  return Array.isArray(data) ? (data as NarrationRecord[]) : [];
+}
+
+export function narrateHypothesis(
+  hypothesisId: string,
+  payload: NarrateRequestPayload = {},
+): Promise<NarrationRecord> {
+  return requestJson<NarrationRecord>(
+    `/api/hypotheses/${encodeURIComponent(hypothesisId)}/narrate`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export async function fetchHypothesisNarrations(
+  hypothesisId: string,
+): Promise<NarrationRecord[]> {
+  const data = await requestJson<unknown>(
+    `/api/hypotheses/${encodeURIComponent(hypothesisId)}/narrations`,
+  );
+  return Array.isArray(data) ? (data as NarrationRecord[]) : [];
+}
+
+export function fetchNarration(narrationId: string): Promise<NarrationRecord> {
+  return requestJson<NarrationRecord>(`/api/narrations/${encodeURIComponent(narrationId)}`);
 }

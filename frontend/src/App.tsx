@@ -1,18 +1,33 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Database, Gauge, Menu, RefreshCw, Search, X } from "lucide-react";
+import {
+  AlertTriangle,
+  Database,
+  Gauge,
+  Menu,
+  RefreshCw,
+  Search,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { ApiClientError } from "./api/client";
 import {
   useAnalyzeMutation,
   useHealth,
+  useHypothesesNarrationsMap,
+  useNarrateHypothesisMutation,
+  useNarrateRunMutation,
+  useNarratorStatus,
   useProjection,
   usePublicSources,
+  useRunNarrations,
   useRuns,
   useWatcherStatus,
   useWeaknesses,
 } from "./api/queries";
 import { AttributionPanel } from "./components/AttributionPanel";
 import { HypothesisWorkbench } from "./components/HypothesisWorkbench";
+import { NarratorConfigPanel } from "./components/NarratorConfigPanel";
 import { OverlayPreviewPanel } from "./components/OverlayPreviewPanel";
 import { RunIntakeBar } from "./components/RunIntakeBar";
 import { RunSelectorSidebar, type DashboardSection } from "./components/RunSelectorSidebar";
@@ -44,14 +59,18 @@ export function App() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [watcherPanelOpen, setWatcherPanelOpen] = useState(false);
   const [overlayPanelOpen, setOverlayPanelOpen] = useState(false);
+  const [narratorPanelOpen, setNarratorPanelOpen] = useState(false);
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
+  const [narrateError, setNarrateError] = useState<string | null>(null);
+  const [narratingHypId, setNarratingHypId] = useState<string | null>(null);
 
   const { hoveredS, setHoveredS, selectedSegmentId, toggleSegment } = useSyncedProgress();
 
   const healthQ = useHealth();
   const runsQ = useRuns();
   const watcherQ = useWatcherStatus();
+  const narratorQ = useNarratorStatus();
   const runs = runsQ.data?.runs ?? [];
   const groups = runsQ.data?.comparability_groups ?? [];
 
@@ -102,6 +121,15 @@ export function App() {
   const weaknessesQ = useWeaknesses(activeCompKey, activeRun?.player_id ?? "local_player");
   const publicQ = usePublicSources();
   const analyzeMut = useAnalyzeMutation();
+  const narrateRunMut = useNarrateRunMutation();
+  const narrateHypMut = useNarrateHypothesisMutation();
+
+  const runNarrationsQ = useRunNarrations(
+    selectedRunId,
+    Boolean(selectedRunId && (projQ.data?.attributions.length ?? 0) > 0),
+  );
+  const hypIdsForNarrations = (projQ.data?.hypotheses ?? []).map((h) => h.hypothesis_id);
+  const narrationsByHypothesis = useHypothesesNarrationsMap(hypIdsForNarrations);
 
   const handleAnalyze = async () => {
     if (!selectedRunId) return;
@@ -112,6 +140,32 @@ export function App() {
       setAnalyzeError(
         err instanceof ApiClientError ? `${err.code}: ${err.message}` : String(err),
       );
+    }
+  };
+
+  const handleNarrateRun = async (force = false) => {
+    if (!selectedRunId) return;
+    setNarrateError(null);
+    try {
+      await narrateRunMut.mutateAsync({ runId: selectedRunId, payload: { force } });
+    } catch (err) {
+      setNarrateError(
+        err instanceof ApiClientError ? `${err.code}: ${err.message}` : String(err),
+      );
+    }
+  };
+
+  const handleNarrateHypothesis = async (hypothesisId: string, force = false) => {
+    setNarratingHypId(hypothesisId);
+    setBannerError(null);
+    try {
+      await narrateHypMut.mutateAsync({ hypothesisId, payload: { force } });
+    } catch (err) {
+      setBannerError(
+        err instanceof ApiClientError ? `${err.code}: ${err.message}` : String(err),
+      );
+    } finally {
+      setNarratingHypId(null);
     }
   };
 
@@ -275,6 +329,42 @@ export function App() {
               <Gauge className="h-3.5 w-3.5 text-[#4B5CE7]" aria-hidden="true" />
               <span>Overlay HUD</span>
             </button>
+            {narratorQ.data?.status_code && (() => {
+              const ns = narratorQ.data;
+              const isReady = ns.status_code === "ready";
+              const isWarn =
+                ns.status_code === "model_not_configured" ||
+                ns.status_code === "model_unavailable";
+              const dotCls = isReady
+                ? "bg-[#10B981]"
+                : isWarn
+                  ? "bg-[#F59E0B]"
+                  : "bg-[#9CA3AF]";
+              const text = isReady
+                ? `Local Coach: Ready (${ns.model_id ?? "model"})`
+                : ns.status_code === "model_not_configured"
+                  ? "Local Coach: Select Model"
+                  : ns.status_code === "model_unavailable"
+                    ? "Local Coach: Model Missing"
+                    : "Local Coach: Offline";
+              return (
+                <button
+                  type="button"
+                  aria-expanded={narratorPanelOpen}
+                  aria-controls="narrator-config-panel"
+                  onClick={() => setNarratorPanelOpen((prev) => !prev)}
+                  className={`vk-btn inline-flex min-h-[32px] items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium transition-colors ${
+                    narratorPanelOpen
+                      ? "border-[#4B5CE7] bg-[#EEF2FF] text-[#3730A3]"
+                      : "border-[#E6E8EE] bg-[#F8F9FB] text-[#111827] hover:bg-[#F2F4F7]"
+                  }`}
+                >
+                  <span className={`h-2 w-2 shrink-0 rounded-full ${dotCls}`} aria-hidden="true" />
+                  <Sparkles className="h-3 w-3 text-[#4B5CE7]" aria-hidden="true" />
+                  <span className="whitespace-nowrap">{text}</span>
+                </button>
+              );
+            })()}
             {activeCompKey && (
               <span className="hidden rounded-full border border-[#E6E8EE] bg-[#F8F9FB] px-2.5 py-1 font-mono text-[11px] font-medium text-[#374151] sm:inline-block">
                 key: {activeCompKey.slice(0, 10)}
@@ -322,6 +412,14 @@ export function App() {
               hypotheses={orderedHypotheses}
               onHoverS={setHoveredS}
               onClose={() => setOverlayPanelOpen(false)}
+            />
+          )}
+
+          {narratorPanelOpen && narratorQ.data?.status_code && (
+            <NarratorConfigPanel
+              status={narratorQ.data}
+              onRefresh={() => void narratorQ.refetch()}
+              onClose={() => setNarratorPanelOpen(false)}
             />
           )}
 
@@ -504,6 +602,10 @@ export function App() {
                   onAnalyze={handleAnalyze}
                   isAnalyzing={analyzeMut.isPending}
                   analyzeError={analyzeError}
+                  latestNarration={runNarrationsQ.data?.[0] ?? null}
+                  onNarrate={(force) => void handleNarrateRun(Boolean(force))}
+                  isNarrating={narrateRunMut.isPending}
+                  narrateError={narrateError}
                 />
               )}
 
@@ -512,6 +614,9 @@ export function App() {
                   hypotheses={orderedHypotheses}
                   comparablePlayerRuns={comparablePlayerRuns}
                   selectedSegmentId={selectedSegmentId}
+                  narrationsByHypothesis={narrationsByHypothesis}
+                  onNarrateHypothesis={(hid, force) => void handleNarrateHypothesis(hid, Boolean(force))}
+                  narratingHypothesisId={narratingHypId}
                 />
               )}
 

@@ -1,5 +1,11 @@
 import { AlertTriangle, CheckCircle2, Play, Sparkles } from "lucide-react";
-import type { CoachingReport, PerformanceAttribution, RunSummaryDTO } from "../types/vektor";
+import type {
+  CoachingReport,
+  NarrationRecord,
+  PerformanceAttribution,
+  RunSummaryDTO,
+} from "../types/vektor";
+import { NarratorCard } from "./NarratorCard";
 
 interface AttributionPanelProps {
   run: RunSummaryDTO;
@@ -10,6 +16,10 @@ interface AttributionPanelProps {
   onAnalyze: () => void;
   isAnalyzing: boolean;
   analyzeError: string | null;
+  latestNarration?: NarrationRecord | null;
+  onNarrate?: (force?: boolean) => void;
+  isNarrating?: boolean;
+  narrateError?: string | null;
 }
 
 const SUPPORT_BADGES: Record<
@@ -41,6 +51,10 @@ export function AttributionPanel({
   onAnalyze,
   isAnalyzing,
   analyzeError,
+  latestNarration = null,
+  onNarrate,
+  isNarrating = false,
+  narrateError = null,
 }: AttributionPanelProps) {
   const totalPositiveMed = attributions.reduce(
     (acc, a) => acc + Math.max(0, a.deficit_ms_median),
@@ -77,21 +91,52 @@ export function AttributionPanel({
         </div>
 
         {!run.is_reference && (
-          <button
-            type="button"
-            onClick={onAnalyze}
-            disabled={isAnalyzing}
-            className="vk-btn inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-full bg-[#4B5CE7] px-4 py-2 text-xs font-medium text-white hover:bg-[#3F4FD6] disabled:cursor-not-allowed disabled:opacity-55"
-          >
-            <Play strokeWidth={1.75} className="h-3.5 w-3.5" aria-hidden="true" />
-            {isAnalyzing
-              ? "Analyzing…"
-              : attributions.length > 0
-                ? "Re-Analyze Run"
-                : "Analyze Against References"}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {attributions.length > 0 && onNarrate && (
+              <button
+                type="button"
+                onClick={() => onNarrate(false)}
+                disabled={isNarrating}
+                className="vk-btn inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-full border border-[#CFD6FC] bg-[#EEF1FF] px-4 py-2 text-xs font-medium text-[#3443C4] hover:bg-[#E0E7FF] disabled:cursor-not-allowed disabled:opacity-55"
+              >
+                <Sparkles strokeWidth={1.75} className="h-3.5 w-3.5" aria-hidden="true" />
+                {isNarrating ? "Queueing…" : "Explain Run"}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onAnalyze}
+              disabled={isAnalyzing}
+              className="vk-btn inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-full bg-[#4B5CE7] px-4 py-2 text-xs font-medium text-white hover:bg-[#3F4FD6] disabled:cursor-not-allowed disabled:opacity-55"
+            >
+              <Play strokeWidth={1.75} className="h-3.5 w-3.5" aria-hidden="true" />
+              {isAnalyzing
+                ? "Analyzing…"
+                : attributions.length > 0
+                  ? "Re-Analyze Run"
+                  : "Analyze Against References"}
+            </button>
+          </div>
         )}
       </div>
+
+      {narrateError && (
+        <div
+          role="alert"
+          className="mt-3.5 flex items-start gap-2 rounded-lg border border-[#FECDD3] bg-[#FFF1F2] p-3 text-xs text-[#9F1239]"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{narrateError}</span>
+        </div>
+      )}
+
+      {latestNarration && onNarrate && (
+        <NarratorCard
+          record={latestNarration}
+          onRegenerate={(force) => onNarrate(force)}
+          isPending={isNarrating}
+        />
+      )}
 
       {analyzeError && (
         <div

@@ -1,13 +1,24 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, FlaskConical, HelpCircle, PlayCircle, XCircle } from "lucide-react";
+import {
+  CheckCircle2,
+  FlaskConical,
+  HelpCircle,
+  PlayCircle,
+  Sparkles,
+  XCircle,
+} from "lucide-react";
 import { ApiClientError } from "../api/client";
 import { useSeedSyntheticMutation, useVerifyMutation } from "../api/queries";
-import type { CoachingHypothesis, RunSummaryDTO } from "../types/vektor";
+import type { CoachingHypothesis, NarrationRecord, RunSummaryDTO } from "../types/vektor";
+import { NarratorCard } from "./NarratorCard";
 
 interface HypothesisWorkbenchProps {
   hypotheses: CoachingHypothesis[];
   comparablePlayerRuns: RunSummaryDTO[];
   selectedSegmentId: string | null;
+  narrationsByHypothesis?: Record<string, NarrationRecord[]>;
+  onNarrateHypothesis?: (hypothesisId: string, force?: boolean) => void;
+  narratingHypothesisId?: string | null;
 }
 
 const VERDICT_META: Record<
@@ -32,6 +43,9 @@ export function HypothesisWorkbench({
   hypotheses,
   comparablePlayerRuns,
   selectedSegmentId,
+  narrationsByHypothesis = {},
+  onNarrateHypothesis,
+  narratingHypothesisId = null,
 }: HypothesisWorkbenchProps) {
   const [selectedFollowups, setSelectedFollowups] = useState<string[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -225,15 +239,32 @@ export function HypothesisWorkbench({
                       </span>
                     </div>
 
-                    <button
-                      type="button"
-                      disabled={selectedFollowups.length === 0 || verifyMut.isPending}
-                      onClick={() => handleVerify(hyp.hypothesis_id)}
-                      className="vk-btn inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-full bg-[#111827] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#1F2937] disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      <PlayCircle strokeWidth={1.75} className="h-3.5 w-3.5" aria-hidden="true" />
-                      {verifyMut.isPending ? "Verifying…" : "Verify Hypothesis"}
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {onNarrateHypothesis && (
+                        <button
+                          type="button"
+                          disabled={narratingHypothesisId === hyp.hypothesis_id}
+                          onClick={() => onNarrateHypothesis(hyp.hypothesis_id, false)}
+                          className="vk-btn inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-full border border-[#CFD6FC] bg-[#EEF1FF] px-3 py-1.5 text-xs font-medium text-[#3443C4] hover:bg-[#E0E7FF] disabled:opacity-50"
+                        >
+                          <Sparkles strokeWidth={1.75} className="h-3.5 w-3.5" aria-hidden="true" />
+                          {narratingHypothesisId === hyp.hypothesis_id
+                            ? "Queueing…"
+                            : hasVerdict
+                              ? "Explain Outcome"
+                              : "Explain Hypothesis"}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={selectedFollowups.length === 0 || verifyMut.isPending}
+                        onClick={() => handleVerify(hyp.hypothesis_id)}
+                        className="vk-btn inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-full bg-[#111827] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#1F2937] disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <PlayCircle strokeWidth={1.75} className="h-3.5 w-3.5" aria-hidden="true" />
+                        {verifyMut.isPending ? "Verifying…" : "Verify Hypothesis"}
+                      </button>
+                    </div>
                   </div>
 
                   <p className="vk-prose mt-2.5 max-w-[68ch] text-[13px] font-medium text-[#111827]">
@@ -347,6 +378,14 @@ export function HypothesisWorkbench({
                         </div>
                       </div>
                     </div>
+                  )}
+
+                  {onNarrateHypothesis && narrationsByHypothesis[hyp.hypothesis_id]?.[0] && (
+                    <NarratorCard
+                      record={narrationsByHypothesis[hyp.hypothesis_id][0]}
+                      onRegenerate={(force) => onNarrateHypothesis(hyp.hypothesis_id, force)}
+                      isPending={narratingHypothesisId === hyp.hypothesis_id}
+                    />
                   )}
                 </article>
               );
