@@ -38,7 +38,9 @@ from vektor.narrator.payloads import (
     render_narration_markdown,
 )
 from vektor.narrator.prompts import build_narration_messages, build_repair_messages
+from vektor.narrator.service import NarratorService
 from vektor.narrator.validator import run_grounded_generation, validate_grounded_output
+from vektor.narrator.worker import NarratorWorkerService
 
 __all__ = [
     "ActionCueOutput",
@@ -60,7 +62,9 @@ __all__ = [
     "NarratorLockOwner",
     "NarratorPrefs",
     "NarratorPrefsStore",
+    "NarratorService",
     "NarratorStore",
+    "NarratorWorkerService",
     "PROMPT_VERSION",
     "RemoteEndpointRejectedError",
     "RunDebriefOutput",

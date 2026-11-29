@@ -121,6 +121,7 @@ class NarratorStore:
         base_url: str,
         payload_json: str,
         deterministic_markdown: str,
+        request_options: dict[str, Any] | None = None,
         force: bool = False,
     ) -> tuple[NarrationRecord, bool]:
         """Reuse latest queued/running/ready narration for same hash, or enqueue new job.
@@ -152,6 +153,7 @@ class NarratorStore:
             narration_id = f"nar_{uuid4().hex[:12]}"
             result_meta = {
                 "base_url": base_url,
+                "request_options": request_options or {},
                 "structured_output": None,
                 "rendered_markdown": deterministic_markdown,
                 "deterministic_markdown": deterministic_markdown,
@@ -219,12 +221,18 @@ class NarratorStore:
             assert updated is not None
             return self._row_to_record(updated)
 
-    def get_payload_json(self, narration_id: str) -> str | None:
+    def get_job_inputs(self, narration_id: str) -> tuple[str, dict[str, Any]] | None:
+        """Return (payload_json, request_options) for worker execution."""
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT payload_json FROM narrations WHERE narration_id = ?", (narration_id,)
+                "SELECT payload_json, result_json FROM narrations WHERE narration_id = ?",
+                (narration_id,),
             ).fetchone()
-        return str(row["payload_json"]) if row is not None else None
+        if row is None:
+            return None
+        res = json.loads(row["result_json"])
+        opts = res.get("request_options")
+        return str(row["payload_json"]), dict(opts) if isinstance(opts, dict) else {}
 
     def complete_narration(
         self,
