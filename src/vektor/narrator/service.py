@@ -55,6 +55,14 @@ class NarratorService:
             return True
         return NarratorLock.inspect_owner(self.lock_path) is not None
 
+    def ensure_worker_running(self) -> bool:
+        """Start attached UI worker lazily if startup saw a transient CLI lock."""
+        if self.worker is None:
+            return False
+        if self.worker.is_running:
+            return True
+        return self.worker.start()
+
     def _build_payload(
         self, scope: NarrationScope, target_id: str
     ) -> RunDebriefPayload | HypothesisVerifyPayload:
@@ -136,8 +144,10 @@ class NarratorService:
             request_options=request_options,
             force=force,
         )
-        if created and self.worker is not None and self.worker.is_running:
-            self.worker.notify()
+        if created:
+            self.ensure_worker_running()
+            if self.worker is not None and self.worker.is_running:
+                self.worker.notify()
         return self._annotate_stale(rec, live_hash=input_hash), created
 
     def enqueue_run_debrief(
@@ -243,30 +253,40 @@ class NarratorService:
         cfg = resolve_narrator_config(self.prefs_store, overrides=overrides)
         wait_budget = float(timeout_s) if timeout_s is not None else float(cfg.timeout_s) + 10.0
 
-        if self.is_worker_active():
-            return self.wait_for_terminal(rec.narration_id, timeout_s=wait_budget)
-
-        # No persistent worker holds narrator.lock -> own temporary CLI worker lifecycle.
-        temp_lock = NarratorLock(self.lock_path, mode="cli")
-        temp_worker = NarratorWorkerService(
-            run_store=self.run_store,
-            narrator_store=self.narrator_store,
-            prefs_store=self.prefs_store,
-            client=self.client,
-            lock=temp_lock,
-            poll_interval_s=0.05,
-        )
-        if not temp_worker.start():
-            return self.wait_for_terminal(rec.narration_id, timeout_s=wait_budget)
-        try:
-            temp_worker.notify()
-            return self.wait_for_terminal(rec.narration_id, timeout_s=wait_budget)
-        finally:
-            temp_worker.stop(timeout_s=5.0)
+        deadline = time.monotonic() + max(0.5, wait_budget)
+        while True:
+            cur = self.get_narration(rec.narration_id)
+            if cur is None:
+                raise KeyError(f"Narration '{rec.narration_id}' disappeared")
+            if cur.status not in ("queued", "running"):
+                return cur
+            if time.monotonic() >= deadline:
+                raise TimeoutError(
+                    f"Timed out waiting for narration '{rec.narration_id}' (status={cur.status})."
+                )
+            if not self.is_worker_active():
+                temp_lock = NarratorLock(self.lock_path, mode="cli")
+                temp_worker = NarratorWorkerService(
+                    run_store=self.run_store,
+                    narrator_store=self.narrator_store,
+                    prefs_store=self.prefs_store,
+                    client=self.client,
+                    lock=temp_lock,
+                    poll_interval_s=0.05,
+                )
+                if temp_worker.start():
+                    try:
+                        temp_worker.notify()
+                        remaining = max(0.5, deadline - time.monotonic())
+                        return self.wait_for_terminal(rec.narration_id, timeout_s=remaining)
+                    finally:
+                        temp_worker.stop(timeout_s=5.0)
+            time.sleep(0.05)
 
     def get_status(
         self, *, overrides: Mapping[str, Any] | None = None
     ) -> tuple[NarratorEndpointStatus, int, int, bool]:
+        self.ensure_worker_running()
         config = resolve_narrator_config(self.prefs_store, overrides=overrides)
         probe = self.client.probe_status(config)
         queued, running = self.narrator_store.count_active()

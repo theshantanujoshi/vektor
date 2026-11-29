@@ -82,7 +82,7 @@ def create_app(
         narrator_store=narrator_store,
         prefs_store=narrator_prefs,
         client=narrator_client,
-        worker=narrator_worker,
+        worker=narrator_worker if enable_narrator else None,
     )
 
     @asynccontextmanager

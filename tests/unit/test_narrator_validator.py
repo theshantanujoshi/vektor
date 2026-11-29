@@ -207,3 +207,93 @@ def test_validator_rejects_hallucinated_ids_numbers_epistemics_and_leakage(
     _, rep_leak = validate_grounded_output("run_debrief", json.dumps(bad_leak), debrief)
     assert rep_leak.passed is False
     assert any("SAFETY_VIOLATION" in v for v in rep_leak.violations)
+
+
+def test_validator_allows_line_geometry_most_supported_negations_and_rejects_bad_percent(
+    tmp_path: Path,
+) -> None:
+    debrief, hyp_prop, hyp_sup = _make_payloads(tmp_path)
+    primary_attr = debrief.attributions[0]
+    primary_hyp = debrief.hypotheses[0]
+    alt_attr = next((a for a in debrief.attributions if a.rank > 1), None)
+
+    debrief_with_factor = debrief.model_copy(
+        update={
+            "attributions": [
+                primary_attr,
+                *(
+                    [alt_attr.model_copy(update={"primary_factor": "line_geometry"})]
+                    if alt_attr is not None
+                    else []
+                ),
+            ]
+        }
+    )
+
+    valid_prose = {
+        "headline": f"Most supported explanation targets {primary_attr.segment_id}",
+        "causal_summary": (
+            f"Most supported explanation is {primary_attr.primary_factor} in "
+            f"{primary_attr.segment_id} ({primary_attr.deficit_ms_median:.0f} ms). "
+            "Follow-up runs are not yet confirmed."
+        ),
+        "priority_actions": [
+            {
+                "segment_id": primary_hyp.segment_id,
+                "hypothesis_id": primary_hyp.hypothesis_id,
+                "attribution_id": primary_hyp.attribution_id,
+                "action": primary_hyp.recommended_drill,
+                "target_summary": f"Target {primary_hyp.expected_gain_ms_low:.0f} ms gain",
+            }
+        ],
+        "alternative_caveat": (
+            f"Plausible alternative in {alt_attr.segment_id}: line_geometry."
+            if alt_attr is not None
+            else None
+        ),
+        "confidence_note": "Attributions are bounded intervals and await follow-up verification.",
+    }
+    parsed_d, rep_d = validate_grounded_output(
+        "run_debrief", json.dumps(valid_prose), debrief_with_factor
+    )
+    assert rep_d.passed is True, rep_d.violations
+    assert parsed_d is not None
+
+    # Negated phrasing in unverified hypothesis_verify must pass.
+    valid_neg_hyp = {
+        "headline": f"PROPOSED hypothesis in {hyp_prop.segment_id}",
+        "verdict_explanation": (
+            f"Status is PROPOSED and is not yet supported for {hyp_prop.hypothesis_id}."
+        ),
+        "evidence_breakdown": (
+            f"Targets {hyp_prop.expected_gain_ms_low:.0f}-"
+            f"{hyp_prop.expected_gain_ms_high:.0f} ms."
+        ),
+        "next_step": "Collect follow-up laps before running verification.",
+        "caveat": None,
+    }
+    parsed_nh, rep_nh = validate_grounded_output(
+        "hypothesis_verify", json.dumps(valid_neg_hyp), hyp_prop
+    )
+    assert rep_nh.passed is True, rep_nh.violations
+    assert parsed_nh is not None
+
+    # Bogus percentage (999%) must be caught by NUMERIC_UNGROUNDED.
+    bad_pct = {
+        "headline": f"SUPPORTED gain in {hyp_sup.segment_id}",
+        "verdict_explanation": (
+            f"Status is SUPPORTED with 999% faster exit and "
+            f"{hyp_sup.observed_effect_ms:.1f} ms gain."
+        ),
+        "evidence_breakdown": (
+            f"{hyp_sup.adhered_runs}/{hyp_sup.followup_valid_runs} runs vs "
+            f"95% noise {hyp_sup.baseline_noise_95_ms:.2f} ms."
+        ),
+        "next_step": "Keep braking earlier.",
+        "caveat": None,
+    }
+    _, rep_pct = validate_grounded_output(
+        "hypothesis_verify", json.dumps(bad_pct), hyp_sup
+    )
+    assert rep_pct.passed is False
+    assert any("NUMERIC_UNGROUNDED" in v for v in rep_pct.violations)

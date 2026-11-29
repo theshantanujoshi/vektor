@@ -344,3 +344,79 @@ def test_cli_sync_uses_live_ui_worker_when_lock_held(tmp_path: Path) -> None:
         assert owner is not None and owner.mode == "ui"
     finally:
         ui_worker.stop()
+
+
+def test_ui_lazy_worker_recovery_after_startup_lock_busy_and_cli_handoff(tmp_path: Path) -> None:
+    store, run_id, hyp_id = _seed_store(tmp_path)
+    prefs_store = NarratorPrefsStore(store.base_dir)
+    prefs_store.save(NarratorPrefs(model="qwen2.5:7b"))
+    ndb = NarratorStore(store.base_dir)
+    valid_run_str = _valid_debrief_json(store, run_id)
+    hyp_seg = store.load_hypothesis(hyp_id).segment_id
+    valid_hyp_str = _valid_verify_json(hyp_id, hyp_seg, "proposed")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        user_txt = "\n".join(m["content"] for m in body["messages"])
+        content = (
+            valid_hyp_str
+            if ("hypothesis_verify" in user_txt or "m3_hypothesis_verify_v1" in user_txt)
+            else valid_run_str
+        )
+        return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
+
+    client = LocalOpenAIClient(transport=httpx.MockTransport(handler))
+
+    # 1. Temporary CLI holds narrator.lock at UI start -> ui_worker.start() returns False.
+    temp_cli_lock = NarratorLock(store.base_dir / "narrator.lock", mode="cli")
+    assert temp_cli_lock.acquire() is True
+    ui_lock = NarratorLock(store.base_dir / "narrator.lock", mode="ui")
+    ui_worker = NarratorWorkerService(
+        run_store=store,
+        narrator_store=ndb,
+        prefs_store=prefs_store,
+        client=client,
+        lock=ui_lock,
+        poll_interval_s=0.05,
+    )
+    ui_svc = NarratorService(
+        run_store=store,
+        narrator_store=ndb,
+        prefs_store=prefs_store,
+        client=client,
+        worker=ui_worker,
+    )
+    assert ui_worker.start() is False
+    temp_cli_lock.release()
+
+    # Once CLI lock is released, ui_svc.enqueue_run_debrief recovers ui_worker lazily.
+    try:
+        rec, created = ui_svc.enqueue_run_debrief(run_id)
+        assert created is True
+        done = ui_svc.wait_for_terminal(rec.narration_id, timeout_s=5.0)
+        assert done.status == "ready"
+        assert ui_worker.is_running is True
+    finally:
+        ui_worker.stop()
+
+    # 2. Overlapping CLI narrate_sync when another worker stops mid-wait still finishes.
+    stopper_lock = NarratorLock(store.base_dir / "narrator.lock", mode="cli")
+    assert stopper_lock.acquire() is True
+
+    def _release_soon() -> None:
+        time.sleep(0.3)
+        stopper_lock.release()
+
+    t_rel = threading.Thread(target=_release_soon, daemon=True)
+    t_rel.start()
+    cli_svc = NarratorService(
+        run_store=store,
+        narrator_store=ndb,
+        prefs_store=prefs_store,
+        client=client,
+    )
+    rec_h = cli_svc.narrate_sync(
+        scope="hypothesis_verify", target_id=hyp_id, force=True, timeout_s=5.0
+    )
+    assert rec_h.status == "ready"
+    assert NarratorLock.inspect_owner(store.base_dir / "narrator.lock") is None

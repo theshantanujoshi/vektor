@@ -9,6 +9,7 @@ from collections.abc import Callable
 
 from pydantic import ValidationError
 
+from vektor.core.schema import AttributionFactor
 from vektor.narrator.models import (
     GroundingReport,
     HypothesisVerifyOutput,
@@ -32,16 +33,32 @@ _METRIC_TOKEN_RE = re.compile(
 )
 _MEASURED_NUM_RE = re.compile(
     r"(?<![A-Za-z0-9_])([+-]?\d+(?:\.\d+)?)\s*"
-    r"(ms|sec|seconds|s|km/h|kmh|m|%|reversals/s)\b",
+    r"((?:ms|sec|seconds|s|km/h|kmh|m|reversals/s)\b|%)",
     re.IGNORECASE,
 )
 _RATIO_SLASH_RE = re.compile(r"(?<![A-Za-z0-9_./])(\d+)\s*/\s*(\d+)(?![A-Za-z0-9_./])")
 
+_BENIGN_SUPPORT_LABEL_RE = re.compile(r"\bmost\s+supported\s+explanation\b", re.IGNORECASE)
 _CONFIRMATION_RE = re.compile(
     r"\b(confirmed|supported|proven|verified\s+(?:gain|improvement|as\s+supported)|"
     r"experiment\s+succeeded)\b",
     re.IGNORECASE,
 )
+_NEGATION_PREFIX_RE = re.compile(
+    r"\b(?:not|never|no|neither|nor|cannot|can't|without|awaiting)\b(?:\s+\w+){0,3}\s*$",
+    re.IGNORECASE,
+)
+
+
+def _has_unnegated_confirmation_claim(text: str) -> bool:
+    """Return True if text asserts confirmation/support without negation or Vektor's label."""
+    scrubbed = _BENIGN_SUPPORT_LABEL_RE.sub("", text)
+    for match in _CONFIRMATION_RE.finditer(scrubbed):
+        prefix = scrubbed[max(0, match.start() - 48) : match.start()]
+        if _NEGATION_PREFIX_RE.search(prefix):
+            continue
+        return True
+    return False
 _CERTAINTY_OVERCLAIM_RE = re.compile(
     r"\b(only\s+possible\s+cause|sole\s+cause|100%\s+certain|definitively\s+proven)\b",
     re.IGNORECASE,
@@ -75,6 +92,7 @@ def _collect_payload_entities_and_numbers(
     hypotheses: set[str] = set()
     lines: set[str] = set()
     metrics: set[str] = set()
+    factors: set[str] = {f.value for f in AttributionFactor}
     scalars: list[float] = []
     intervals: list[tuple[float, float]] = []
 
@@ -88,8 +106,8 @@ def _collect_payload_entities_and_numbers(
         scalars.append(abs(fval))
         scalars.append(fval / 1000.0)
         scalars.append(abs(fval) / 1000.0)
-        if 0.0 <= fval <= 1.0:
-            scalars.append(fval * 100.0)
+        if -1.0 <= fval <= 1.0:
+            scalars.append(abs(fval) * 100.0)
 
     if isinstance(payload, RunDebriefPayload):
         _add_scalar(payload.player_total_time_ms)
@@ -158,6 +176,7 @@ def _collect_payload_entities_and_numbers(
         "hypotheses": hypotheses,
         "lines": lines,
         "metrics": metrics,
+        "factors": factors,
     }
     return entities, scalars, intervals
 
@@ -248,7 +267,11 @@ def validate_grounded_output(
             violations.append(f"UNKNOWN_ENTITY: hypothesis token '{tok}' not in payload.")
         elif tok.startswith("att_") and tok not in entities["attributions"]:
             violations.append(f"UNKNOWN_ENTITY: attribution token '{tok}' not in payload.")
-        elif tok.startswith("line_") and tok not in entities["lines"]:
+        elif (
+            tok.startswith("line_")
+            and tok not in entities["lines"]
+            and tok not in entities["factors"]
+        ):
             violations.append(f"UNKNOWN_ENTITY: line token '{tok}' not in payload.")
 
     for mtok in _METRIC_TOKEN_RE.findall(full_prose):
@@ -280,7 +303,7 @@ def validate_grounded_output(
             violations.append(
                 f"EPISTEMIC_VIOLATION: output must explicitly state verdict '{expected_status}'."
             )
-        if payload.status != "supported" and _CONFIRMATION_RE.search(full_prose):
+        if payload.status != "supported" and _has_unnegated_confirmation_claim(full_prose):
             violations.append(
                 f"EPISTEMIC_VIOLATION: cannot claim confirmation/supported when status is "
                 f"'{payload.status}'."
@@ -294,7 +317,11 @@ def validate_grounded_output(
     else:
         assert isinstance(output, RunDebriefOutput)
         all_unverified = all(h.status != "supported" for h in payload.hypotheses)
-        if payload.hypotheses and all_unverified and _CONFIRMATION_RE.search(full_prose):
+        if (
+            payload.hypotheses
+            and all_unverified
+            and _has_unnegated_confirmation_claim(full_prose)
+        ):
             violations.append(
                 "EPISTEMIC_VIOLATION: cannot claim hypotheses are confirmed/supported "
                 "before verification."
