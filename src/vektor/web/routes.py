@@ -15,6 +15,12 @@ from vektor.adapters.trackmania.synthetic import (
     simulate_synthetic_run,
 )
 from vektor.core.schema import CanonicalRun, PublicSourcePolicy
+from vektor.narrator import (
+    NarrationRecord,
+    NarratorService,
+    RemoteEndpointRejectedError,
+    RunNotAnalyzedError,
+)
 from vektor.overlay import (
     OverlayBrief,
     OverlayNoReferencesError,
@@ -46,6 +52,9 @@ from vektor.web.dtos import (
     HealthDTO,
     HypothesisViewDTO,
     IngestReceiptDTO,
+    NarrateRequestDTO,
+    NarratorConfigUpdateDTO,
+    NarratorStatusDTO,
     OverlayPinRequestDTO,
     OverlayPreviewDTO,
     RescanResponseDTO,
@@ -104,6 +113,20 @@ def _get_overlay_prefs(request: Request) -> OverlayPrefsStore:
     if prefs is not None:
         return prefs  # type: ignore[no-any-return]
     return OverlayPrefsStore(_get_store(request).base_dir)
+
+
+def _get_narrator(request: Request) -> NarratorService:
+    return request.app.state.narrator_service  # type: ignore[no-any-return]
+
+
+def _narrator_status_dto(service: NarratorService) -> NarratorStatusDTO:
+    probe, queued, running, active = service.get_status()
+    return NarratorStatusDTO(
+        **probe.model_dump(),
+        queued_count=queued,
+        running_count=running,
+        worker_active=active,
+    )
 
 
 def _source_to_dto(src: Any) -> WatchSourceDTO:
@@ -748,5 +771,106 @@ def build_api_router() -> APIRouter:
             raise ApiError(422, "OVERLAY_COMPARABILITY_MISMATCH", str(exc)) from exc
         frames = simulate_overlay_on_run(brief, run)
         return OverlayPreviewDTO(run_id=run_id, brief=brief, frames=frames)
+
+    # ------------------------------------------------------------------
+    # M3 Local LLM Coaching Narrator Endpoints
+    # ------------------------------------------------------------------
+    @router.get("/narrator/status", response_model=NarratorStatusDTO)
+    def get_narrator_status(request: Request) -> NarratorStatusDTO:
+        return _narrator_status_dto(_get_narrator(request))
+
+    @router.patch("/narrator/config", response_model=NarratorStatusDTO)
+    def update_narrator_config(
+        request: Request,
+        body: NarratorConfigUpdateDTO,
+    ) -> NarratorStatusDTO:
+        svc = _get_narrator(request)
+        fields = body.model_dump(exclude_unset=True)
+        try:
+            svc.update_prefs(**fields)
+        except RemoteEndpointRejectedError as exc:
+            raise ApiError(422, "REMOTE_ENDPOINT_REJECTED", str(exc)) from exc
+        except ValueError as exc:
+            raise ApiError(422, "NARRATOR_CONFIG_INVALID", str(exc)) from exc
+        return _narrator_status_dto(svc)
+
+    @router.post("/runs/{run_id}/narrate", status_code=202, response_model=NarrationRecord)
+    def narrate_run(
+        request: Request,
+        run_id: str,
+        body: NarrateRequestDTO | None = None,
+    ) -> NarrationRecord:
+        svc = _get_narrator(request)
+        req = body or NarrateRequestDTO()
+        overrides = {
+            "model": req.model,
+            "base_url": req.base_url,
+            "allow_remote": req.allow_remote,
+        }
+        try:
+            rec, _created = svc.enqueue_run_debrief(
+                run_id, force=req.force, overrides=overrides
+            )
+            return rec
+        except KeyError as exc:
+            raise ApiError(404, "RUN_NOT_FOUND", str(exc)) from exc
+        except RunNotAnalyzedError as exc:
+            raise ApiError(409, "RUN_NOT_ANALYZED", str(exc)) from exc
+        except RemoteEndpointRejectedError as exc:
+            raise ApiError(422, "REMOTE_ENDPOINT_REJECTED", str(exc)) from exc
+
+    @router.get("/runs/{run_id}/narrations", response_model=list[NarrationRecord])
+    def list_run_narrations(request: Request, run_id: str) -> list[NarrationRecord]:
+        store = _get_store(request)
+        try:
+            store.load_run(run_id)
+        except KeyError as exc:
+            raise ApiError(404, "RUN_NOT_FOUND", str(exc)) from exc
+        return _get_narrator(request).list_narrations("run_debrief", run_id)
+
+    @router.post(
+        "/hypotheses/{hypothesis_id}/narrate", status_code=202, response_model=NarrationRecord
+    )
+    def narrate_hypothesis(
+        request: Request,
+        hypothesis_id: str,
+        body: NarrateRequestDTO | None = None,
+    ) -> NarrationRecord:
+        svc = _get_narrator(request)
+        req = body or NarrateRequestDTO()
+        overrides = {
+            "model": req.model,
+            "base_url": req.base_url,
+            "allow_remote": req.allow_remote,
+        }
+        try:
+            rec, _created = svc.enqueue_hypothesis_verify(
+                hypothesis_id, force=req.force, overrides=overrides
+            )
+            return rec
+        except KeyError as exc:
+            raise ApiError(404, "HYPOTHESIS_NOT_FOUND", str(exc)) from exc
+        except RemoteEndpointRejectedError as exc:
+            raise ApiError(422, "REMOTE_ENDPOINT_REJECTED", str(exc)) from exc
+
+    @router.get("/hypotheses/{hypothesis_id}/narrations", response_model=list[NarrationRecord])
+    def list_hypothesis_narrations(
+        request: Request, hypothesis_id: str
+    ) -> list[NarrationRecord]:
+        store = _get_store(request)
+        try:
+            store.load_hypothesis(hypothesis_id)
+        except KeyError as exc:
+            raise ApiError(404, "HYPOTHESIS_NOT_FOUND", str(exc)) from exc
+        return _get_narrator(request).list_narrations("hypothesis_verify", hypothesis_id)
+
+    @router.get("/narrations/{narration_id}", response_model=NarrationRecord)
+    def get_narration(request: Request, narration_id: str) -> NarrationRecord:
+        rec = _get_narrator(request).get_narration(narration_id)
+        if rec is None:
+            raise ApiError(
+                404, "NARRATION_NOT_FOUND", f"Narration '{narration_id}' not found."
+            )
+        return rec
 
     return router

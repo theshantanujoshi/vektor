@@ -22,6 +22,15 @@ from vektor.adapters.trackmania.synthetic import (
     build_synthetic_circuit_geometry,
     generate_synthetic_suite,
 )
+from vektor.narrator import (
+    LocalOpenAIClient,
+    NarrationRecord,
+    NarratorPrefsStore,
+    NarratorService,
+    NarratorStore,
+    RemoteEndpointRejectedError,
+    RunNotAnalyzedError,
+)
 from vektor.overlay import (
     DataSenderClient,
     DataSenderConfig,
@@ -61,7 +70,13 @@ overlay_app = typer.Typer(
     help="Compile M2-C overlay briefs and simulate HUD feedback on stored runs.",
     no_args_is_help=True,
 )
+narrate_app = typer.Typer(
+    name="narrate",
+    help="Generate local LLM coaching debriefs and verification explanations (M3).",
+    no_args_is_help=True,
+)
 app.add_typer(overlay_app, name="overlay")
+app.add_typer(narrate_app, name="narrate")
 console = Console()
 
 
@@ -728,3 +743,305 @@ def overlay_live(
             signal.signal(signal.SIGTERM, prev_term)
         if hud_win is not None:
             hud_win.close()
+
+
+def _build_cli_narrator_service(data_dir: Path | None) -> NarratorService:
+    store = LocalRunStore(data_dir)
+    return NarratorService(
+        run_store=store,
+        narrator_store=NarratorStore(store.base_dir),
+        prefs_store=NarratorPrefsStore(store.base_dir),
+        client=LocalOpenAIClient(),
+    )
+
+
+def _emit_narration_result(
+    rec: NarrationRecord,
+    *,
+    json_output: bool,
+    background_worker_active: bool | None = None,
+) -> None:
+    if json_output:
+        payload = rec.model_dump(mode="json")
+        if background_worker_active is not None:
+            payload["background_worker_active"] = background_worker_active
+        import json
+
+        typer.echo(json.dumps(payload, indent=2))
+        return
+
+    lat = f" ({rec.latency_ms:.0f} ms)" if rec.latency_ms is not None else ""
+    stale_tag = " [yellow]STALE[/yellow]" if rec.is_stale else ""
+    console.print(
+        Panel.fit(
+            rec.rendered_markdown or rec.deterministic_markdown,
+            title=f"vektor Narrator [{rec.status.upper()}]{lat} · {rec.model_id}{stale_tag}",
+        )
+    )
+    if rec.status == "queued" and background_worker_active is False:
+        console.print(
+            "[yellow]Notice (M3-CLI-01):[/yellow] Job queued in narrator.db; no persistent "
+            "worker (`vektor ui`) is active, so it will not run in the background after exit."
+        )
+    if rec.error_message:
+        console.print(f"[dim]{rec.error_code}: {rec.error_message}[/dim]")
+
+
+def _run_narrate_target(
+    *,
+    scope: str,
+    target_id: str,
+    model: str | None,
+    base_url: str | None,
+    allow_remote: bool | None,
+    timeout: float | None,
+    force: bool,
+    wait: bool,
+    json_output: bool,
+    data_dir: Path | None,
+) -> None:
+    svc = _build_cli_narrator_service(data_dir)
+    overrides = {
+        "model": model,
+        "base_url": base_url,
+        "allow_remote": allow_remote,
+        "timeout_s": timeout,
+    }
+    try:
+        if not wait:
+            rec, _created, bg_active = svc.enqueue_with_worker_info(
+                scope=scope,  # type: ignore[arg-type]
+                target_id=target_id,
+                force=force,
+                overrides=overrides,
+            )
+            _emit_narration_result(
+                rec, json_output=json_output, background_worker_active=bg_active
+            )
+            return
+        rec = svc.narrate_sync(
+            scope=scope,  # type: ignore[arg-type]
+            target_id=target_id,
+            force=force,
+            overrides=overrides,
+            timeout_s=timeout,
+        )
+    except (KeyError, RunNotAnalyzedError, RemoteEndpointRejectedError, TimeoutError) as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1) from exc
+    _emit_narration_result(rec, json_output=json_output)
+
+
+@narrate_app.command("run")
+def narrate_run_cmd(
+    run_id: Annotated[str, typer.Argument(help="Analyzed player run ID to narrate.")],
+    model: Annotated[
+        str | None, typer.Option("--model", help="Override local LLM model ID.")
+    ] = None,
+    base_url: Annotated[
+        str | None, typer.Option("--base-url", help="Override OpenAI-compatible base URL.")
+    ] = None,
+    allow_remote: Annotated[
+        bool | None,
+        typer.Option("--allow-remote/--loopback-only", help="Permit non-loopback endpoint."),
+    ] = None,
+    timeout: Annotated[
+        float | None, typer.Option("--timeout", help="Request timeout in seconds.")
+    ] = None,
+    force: Annotated[
+        bool, typer.Option("--force", help="Ignore ready cache hit and regenerate.")
+    ] = False,
+    wait: Annotated[
+        bool,
+        typer.Option(
+            "--wait/--no-wait",
+            help="Wait via temporary worker if needed (M3-CLI-01); --no-wait enqueues only.",
+        ),
+    ] = True,
+    json_output: Annotated[
+        bool, typer.Option("--json", help="Emit JSON output instead of Rich formatting.")
+    ] = False,
+    data_dir: Annotated[
+        Path | None, typer.Option("--data-dir", help="Override VEKTOR_HOME directory.")
+    ] = None,
+) -> None:
+    """Generate a grounded post-run coaching debrief for an analyzed run."""
+    _run_narrate_target(
+        scope="run_debrief",
+        target_id=run_id,
+        model=model,
+        base_url=base_url,
+        allow_remote=allow_remote,
+        timeout=timeout,
+        force=force,
+        wait=wait,
+        json_output=json_output,
+        data_dir=data_dir,
+    )
+
+
+@narrate_app.command("hypothesis")
+def narrate_hypothesis_cmd(
+    hypothesis_id: Annotated[str, typer.Argument(help="Hypothesis ID to explain.")],
+    model: Annotated[
+        str | None, typer.Option("--model", help="Override local LLM model ID.")
+    ] = None,
+    base_url: Annotated[
+        str | None, typer.Option("--base-url", help="Override OpenAI-compatible base URL.")
+    ] = None,
+    allow_remote: Annotated[
+        bool | None,
+        typer.Option("--allow-remote/--loopback-only", help="Permit non-loopback endpoint."),
+    ] = None,
+    timeout: Annotated[
+        float | None, typer.Option("--timeout", help="Request timeout in seconds.")
+    ] = None,
+    force: Annotated[
+        bool, typer.Option("--force", help="Ignore ready cache hit and regenerate.")
+    ] = False,
+    wait: Annotated[
+        bool,
+        typer.Option(
+            "--wait/--no-wait",
+            help="Wait via temporary worker if needed (M3-CLI-01); --no-wait enqueues only.",
+        ),
+    ] = True,
+    json_output: Annotated[
+        bool, typer.Option("--json", help="Emit JSON output instead of Rich formatting.")
+    ] = False,
+    data_dir: Annotated[
+        Path | None, typer.Option("--data-dir", help="Override VEKTOR_HOME directory.")
+    ] = None,
+) -> None:
+    """Explain a hypothesis or empirical verification outcome using local LLM narration."""
+    _run_narrate_target(
+        scope="hypothesis_verify",
+        target_id=hypothesis_id,
+        model=model,
+        base_url=base_url,
+        allow_remote=allow_remote,
+        timeout=timeout,
+        force=force,
+        wait=wait,
+        json_output=json_output,
+        data_dir=data_dir,
+    )
+
+
+@narrate_app.command("status")
+def narrate_status_cmd(
+    narration_id: Annotated[
+        str | None, typer.Argument(help="Optional narration ID to inspect.")
+    ] = None,
+    json_output: Annotated[
+        bool, typer.Option("--json", help="Emit JSON output instead of Rich table.")
+    ] = False,
+    data_dir: Annotated[
+        Path | None, typer.Option("--data-dir", help="Override VEKTOR_HOME directory.")
+    ] = None,
+) -> None:
+    """Inspect a persisted narration job or show active worker/recent jobs summary."""
+    svc = _build_cli_narrator_service(data_dir)
+    if narration_id is not None:
+        rec = svc.get_narration(narration_id)
+        if rec is None:
+            console.print(f"[red]Narration '{narration_id}' not found.[/red]")
+            raise typer.Exit(code=1)
+        _emit_narration_result(rec, json_output=json_output)
+        return
+
+    probe, queued, running, active = svc.get_status()
+    recent = svc.narrator_store.list_recent(limit=10)
+    if json_output:
+        import json
+
+        typer.echo(
+            json.dumps(
+                {
+                    "status": {
+                        **probe.model_dump(mode="json"),
+                        "queued_count": queued,
+                        "running_count": running,
+                        "worker_active": active,
+                    },
+                    "recent": [r.model_dump(mode="json") for r in recent],
+                },
+                indent=2,
+            )
+        )
+        return
+
+    console.print(
+        Panel.fit(
+            f"[bold]Endpoint:[/bold] {probe.base_url} "
+            f"(reachable={probe.endpoint_reachable})\n"
+            f"[bold]Model:[/bold] {probe.model_id or 'unset'} "
+            f"(available={probe.model_available}, state={probe.status_code})\n"
+            f"[bold]Worker:[/bold] {'active' if active else 'idle'} "
+            f"(queued={queued}, running={running})",
+            title="vektor M3 Narrator Status",
+        )
+    )
+    if recent:
+        tbl = Table(title="Recent Narrations")
+        tbl.add_column("ID")
+        tbl.add_column("Scope")
+        tbl.add_column("Target")
+        tbl.add_column("Status")
+        tbl.add_column("Model")
+        for r in recent:
+            tbl.add_row(r.narration_id, r.scope, r.target_id, r.status, r.model_id)
+        console.print(tbl)
+
+
+@narrate_app.command("check")
+def narrate_check_cmd(
+    model: Annotated[
+        str | None, typer.Option("--model", help="Override local LLM model ID.")
+    ] = None,
+    base_url: Annotated[
+        str | None, typer.Option("--base-url", help="Override OpenAI-compatible base URL.")
+    ] = None,
+    allow_remote: Annotated[
+        bool | None,
+        typer.Option("--allow-remote/--loopback-only", help="Permit non-loopback endpoint."),
+    ] = None,
+    json_output: Annotated[
+        bool, typer.Option("--json", help="Emit raw JSON status output.")
+    ] = False,
+    data_dir: Annotated[
+        Path | None, typer.Option("--data-dir", help="Override VEKTOR_HOME directory.")
+    ] = None,
+) -> None:
+    """Probe loopback /v1/models availability and verify privacy guard configuration."""
+    svc = _build_cli_narrator_service(data_dir)
+    probe, queued, running, active = svc.get_status(
+        overrides={"model": model, "base_url": base_url, "allow_remote": allow_remote}
+    )
+    if json_output:
+        import json
+
+        typer.echo(
+            json.dumps(
+                {
+                    **probe.model_dump(mode="json"),
+                    "queued_count": queued,
+                    "running_count": running,
+                    "worker_active": active,
+                },
+                indent=2,
+            )
+        )
+        return
+    console.print(
+        Panel.fit(
+            f"[bold]Status:[/bold] {probe.status_code}\n"
+            f"[bold]Endpoint:[/bold] {probe.base_url} "
+            f"(allow_remote={probe.allow_remote})\n"
+            f"[bold]Model:[/bold] {probe.model_id or 'unset'}\n"
+            f"[bold]Available Models:[/bold] "
+            f"{', '.join(probe.available_models) if probe.available_models else 'none'}\n"
+            f"[bold]Detail:[/bold] {probe.detail}",
+            title="vektor Narrator Check",
+        )
+    )

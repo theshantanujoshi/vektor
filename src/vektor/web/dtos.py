@@ -23,6 +23,7 @@ from vektor.core.schema import (
     RunOutcome,
     SegmentOutcome,
 )
+from vektor.narrator.models import NarratorEndpointStatus
 from vektor.overlay.models import OverlayBrief, OverlayFrameState
 
 SummaryScalar = Annotated[bool, Field(strict=True)] | int | float | str
@@ -440,3 +441,32 @@ class OverlayPreviewDTO(BaseModel):
     run_id: str
     brief: OverlayBrief
     frames: list[OverlayFrameState]
+
+
+class NarrateRequestDTO(BaseModel):
+    """Explicit M3 narration trigger request with optional per-call overrides."""
+
+    model: str | None = None
+    base_url: str | None = None
+    allow_remote: bool | None = None
+    force: bool = False
+
+
+class NarratorConfigUpdateDTO(BaseModel):
+    """Partial update payload persisted to ~/.vektor/narrator_prefs.json."""
+
+    base_url: str | None = None
+    model: str | None = None
+    allow_remote: bool | None = None
+    timeout_s: float | None = Field(default=None, ge=1.0, le=300.0)
+    max_context_tokens: int | None = Field(default=None, ge=512, le=32768)
+    max_output_tokens: int | None = Field(default=None, ge=128, le=4096)
+    temperature: float | None = Field(default=None, ge=0.0, le=1.0)
+
+
+class NarratorStatusDTO(NarratorEndpointStatus):
+    """Live local narrator probe status combined with narrator.db worker queue metrics."""
+
+    queued_count: int
+    running_count: int
+    worker_active: bool

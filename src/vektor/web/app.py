@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
+import httpx
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -13,6 +14,14 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from vektor.narrator import (
+    LocalOpenAIClient,
+    NarratorLock,
+    NarratorPrefsStore,
+    NarratorService,
+    NarratorStore,
+    NarratorWorkerService,
+)
 from vektor.overlay.prefs import OverlayPrefsStore
 from vektor.storage.store import LocalRunStore
 from vektor.watcher.db import (
@@ -40,8 +49,10 @@ def create_app(
     watcher_scan_existing: bool = True,
     watcher_settle_seconds: float = 1.75,
     openplanet_default_dir: Path | None = None,
+    enable_narrator: bool = True,
+    narrator_transport: httpx.BaseTransport | None = None,
 ) -> FastAPI:
-    """Create the local-first vektor M2 FastAPI application."""
+    """Create the local-first vektor M2/M3 FastAPI application."""
     resolved_store = store or LocalRunStore(data_dir)
     configure_wal_sqlite(resolved_store.db_path)
     resolved_static = Path(static_dir) if static_dir is not None else _DEFAULT_STATIC_DIR
@@ -54,6 +65,25 @@ def create_app(
     watcher_lock = WatcherLock(resolved_store.base_dir / "watcher.lock", mode="embedded")
     overlay_prefs = OverlayPrefsStore(resolved_store.base_dir)
     projections = ProjectionService(resolved_store)
+
+    narrator_prefs = NarratorPrefsStore(resolved_store.base_dir)
+    narrator_store = NarratorStore(resolved_store.base_dir)
+    narrator_lock = NarratorLock(resolved_store.base_dir / "narrator.lock", mode="ui")
+    narrator_client = LocalOpenAIClient(transport=narrator_transport)
+    narrator_worker = NarratorWorkerService(
+        run_store=resolved_store,
+        narrator_store=narrator_store,
+        prefs_store=narrator_prefs,
+        client=narrator_client,
+        lock=narrator_lock,
+    )
+    narrator_service = NarratorService(
+        run_store=resolved_store,
+        narrator_store=narrator_store,
+        prefs_store=narrator_prefs,
+        client=narrator_client,
+        worker=narrator_worker,
+    )
 
     @asynccontextmanager
     async def lifespan(fastapi_app: FastAPI):
@@ -71,9 +101,13 @@ def create_app(
                 )
                 service.start()
                 fastapi_app.state.watcher_service = service
+        if enable_narrator:
+            narrator_worker.start()
         try:
             yield
         finally:
+            if narrator_worker.is_running:
+                narrator_worker.stop()
             if service is not None:
                 service.stop()
                 fastapi_app.state.watcher_service = None
@@ -82,7 +116,7 @@ def create_app(
 
     app = FastAPI(
         title="vektor Local Dashboard API",
-        version="0.3.0-m2b",
+        version="0.4.0-m3",
         docs_url="/api/docs",
         openapi_url="/api/openapi.json",
         lifespan=lifespan,
@@ -97,6 +131,9 @@ def create_app(
     app.state.enable_watcher = enable_watcher
     app.state.openplanet_default_dir = resolved_op_default
     app.state.overlay_prefs = overlay_prefs
+    app.state.narrator_service = narrator_service
+    app.state.narrator_worker = narrator_worker
+    app.state.enable_narrator = enable_narrator
 
     # Restrict CORS strictly to local Vite development origins.
     app.add_middleware(
