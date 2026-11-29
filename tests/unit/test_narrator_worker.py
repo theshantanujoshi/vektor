@@ -304,3 +304,43 @@ def test_cli_sync_temporary_worker_no_wait_and_shutdown_cancel(tmp_path: Path) -
     after_stop = ndb.get_narration(r_slow.narration_id)
     assert after_stop is not None and after_stop.status == "failed"
     assert NarratorLock.inspect_owner(store.base_dir / "narrator.lock") is None
+
+
+def test_cli_sync_uses_live_ui_worker_when_lock_held(tmp_path: Path) -> None:
+    store, run_id, _hyp_id = _seed_store(tmp_path)
+    prefs_store = NarratorPrefsStore(store.base_dir)
+    prefs_store.save(NarratorPrefs(model="qwen2.5:7b"))
+    ndb = NarratorStore(store.base_dir)
+    valid_run_str = _valid_debrief_json(store, run_id)
+
+    client = LocalOpenAIClient(
+        transport=httpx.MockTransport(
+            lambda _req: httpx.Response(
+                200, json={"choices": [{"message": {"content": valid_run_str}}]}
+            )
+        )
+    )
+    ui_lock = NarratorLock(store.base_dir / "narrator.lock", mode="ui")
+    ui_worker = NarratorWorkerService(
+        run_store=store,
+        narrator_store=ndb,
+        prefs_store=prefs_store,
+        client=client,
+        lock=ui_lock,
+        poll_interval_s=0.05,
+    )
+    cli_svc = NarratorService(
+        run_store=store,
+        narrator_store=ndb,
+        prefs_store=prefs_store,
+        client=client,
+    )
+    assert ui_worker.start() is True
+    try:
+        assert cli_svc.is_worker_active() is True
+        done = cli_svc.narrate_sync(scope="run_debrief", target_id=run_id, timeout_s=5.0)
+        assert done.status == "ready"
+        owner = NarratorLock.inspect_owner(store.base_dir / "narrator.lock")
+        assert owner is not None and owner.mode == "ui"
+    finally:
+        ui_worker.stop()

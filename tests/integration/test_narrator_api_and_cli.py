@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import threading
 import time
@@ -13,8 +14,13 @@ import httpx
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
+from vektor.adapters.trackmania.synthetic import generate_synthetic_suite
 from vektor.cli import app as cli_app
+from vektor.narrator.config import NarratorPrefsStore
+from vektor.narrator.models import NarratorPrefs
 from vektor.storage.store import LocalRunStore
+from vektor.watcher.db import WatcherStore
+from vektor.watcher.service import TelemetryWatcherService
 from vektor.web.app import create_app
 
 
@@ -330,3 +336,79 @@ def test_narrator_api_endpoints_isolation_staleness_and_cli(tmp_path: Path) -> N
         assert cli_st.exit_code == 0, cli_st.output
         assert json.loads(cli_st.output)["narration_id"] == run_out["narration_id"]
         assert httpx is not None
+
+
+def test_watcher_auto_analyze_zero_llm_calls_and_narrator_ast_boundary(tmp_path: Path) -> None:
+    with _MockOpenAILoopbackServer() as llm:
+        store = LocalRunStore(tmp_path / "home")
+        NarratorPrefsStore(store.base_dir).save(
+            NarratorPrefs(base_url=llm.base_url, model="qwen2.5:7b-instruct")
+        )
+        suite = generate_synthetic_suite()
+        for r in suite["refs"]:  # type: ignore[attr-defined]
+            store.save_run(r)  # type: ignore[arg-type]
+
+        base_run = suite["baseline_runs"][-1]  # type: ignore[index]
+        inbox = tmp_path / "inbox"
+        inbox.mkdir()
+        wstore = WatcherStore(store.base_dir)
+        wstore.upsert_source(inbox, role="player", auto_analyze=True, scan_existing=True)
+
+        lines = [
+            json.dumps(
+                {
+                    "type": "metadata",
+                    "run_id": "op_watch_m3",
+                    "map_uid": base_run.context.map_or_seed,  # type: ignore[union-attr]
+                    "ruleset": "standard_no_tas",
+                    "patch": base_run.context.patch,  # type: ignore[union-attr]
+                    "player_id": "local_player",
+                }
+            )
+        ]
+        for o in base_run.observations:  # type: ignore[union-attr]
+            lines.append(
+                json.dumps(
+                    {
+                        "t_ms": o.t_ms,
+                        "pos": [o.pos.x, o.pos.y, o.pos.z],
+                        "vel": [o.vel.x, o.vel.y, o.vel.z],
+                        "speed_ms": o.speed_ms,
+                        "steer": o.inputs["steer"],
+                        "throttle": o.inputs["throttle"],
+                        "brake": o.inputs["brake"],
+                        "gear": o.extras.get("gear", 3),
+                        "surface": o.extras.get("surface", "asphalt"),
+                        "ground_contact": o.extras.get("ground_contact", True),
+                    }
+                )
+            )
+        (inbox / "watch_m3.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+        watcher = TelemetryWatcherService(
+            run_store=store, watcher_store=wstore, settle_seconds=0.01
+        )
+        res = watcher.run_once(wait_for_settle=True)
+        assert res["ingested"] == 1
+        assert store.list_attributions("op_watch_m3")
+        assert llm.chat_calls == []
+
+    # Static AST check: src/vektor/narrator never invokes/imports analytical mutation or overlay.
+    forbidden_names = {
+        "analyze_run_against_references",
+        "verify_hypothesis_on_runs",
+        "evaluate_hypothesis",
+        "OverlayBrief",
+        "save_run",
+        "save_attributions",
+        "save_hypothesis",
+    }
+    narrator_files = sorted(Path("src/vektor/narrator").glob("*.py"))
+    assert narrator_files
+    for py_file in narrator_files:
+        tree = ast.parse(py_file.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Name):
+                assert node.id not in forbidden_names, f"{py_file} referenced {node.id}"
+            elif isinstance(node, ast.Attribute):
+                assert node.attr not in forbidden_names, f"{py_file} accessed {node.attr}"
