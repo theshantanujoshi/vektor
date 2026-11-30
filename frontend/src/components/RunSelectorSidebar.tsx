@@ -256,7 +256,7 @@ export function RunSelectorSidebar({
                       onSelectRun(run.run_id);
                       onCloseMobile?.();
                     }}
-                    className={`vk-btn relative w-full px-2.5 py-2 text-left ${
+                    className={`vk-btn relative flex w-full flex-col items-stretch justify-start px-2.5 py-2 text-left ${
                       active
                         ? "bg-[var(--accent-tint)] text-[var(--text-primary)]"
                         : "text-[var(--text-secondary)] hover:bg-[var(--bg-well)]"
