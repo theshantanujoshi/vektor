@@ -18,54 +18,61 @@ export function WeaknessHistoryPanel({ weaknesses, publicSources }: WeaknessHist
       className="grid grid-cols-1 gap-4 lg:grid-cols-2"
     >
       <div className="vk-card p-5">
-        <div className="flex items-center justify-between border-b border-[#E6E8EE] pb-3">
-          <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-[#111827]">
-            Recurring Rank-1 Weaknesses
-          </h2>
-          <span className="font-mono text-xs tabular-nums text-[#5C6470]">
+        <div className="vk-card-header">
+          <div>
+            <span className="vk-eyebrow">History</span>
+            <h2 className="vk-card-title mt-1">Recurring rank-1 weaknesses</h2>
+            <p className="vk-card-subtitle">
+              Repeated deficit drivers aggregated across runs in this comparability context.
+            </p>
+          </div>
+          <span className="vk-chip vk-chip-neutral font-mono font-medium">
             {weaknesses?.items.length ?? 0} tracked
           </span>
         </div>
 
         {!weaknesses || weaknesses.items.length === 0 ? (
-          <p className="mt-4 rounded-[10px] border border-dashed border-[#D5D9E2] bg-[#F8F9FB] px-4 py-6 text-center text-xs text-[#4B5563]">
+          <p
+            role="status"
+            className="mt-4 rounded-[var(--radius-control)] border border-dashed border-[var(--border-strong)] bg-[var(--bg-well)] px-4 py-8 text-center text-[11.5px] text-[var(--text-secondary)]"
+          >
             No recurring weaknesses aggregated for this comparability key yet.
           </p>
         ) : (
-          <ul role="list" className="mt-3 divide-y divide-[#F1F3F6]">
+          <ul role="list" className="mt-2 divide-y divide-[var(--border-subtle)]">
             {weaknesses.items.map((item) => {
               const widthPct = Math.min(
                 100,
                 Math.max(8, (item.total_median_deficit_ms / maxDeficit) * 100),
               );
               return (
-                <li key={item.key} className="py-2.5 first:pt-1 last:pb-0">
+                <li key={item.key} className="py-3 first:pt-2.5 last:pb-0">
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-2.5">
-                      <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#E6E8EE] bg-[#F8F9FB] text-[#4B5CE7]">
-                        <Flame strokeWidth={1.65} className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[5px] border border-[var(--border-subtle)] bg-[var(--bg-well)] text-[var(--warning)]">
+                        <Flame strokeWidth={1.7} className="h-3.5 w-3.5" aria-hidden="true" />
                       </span>
                       <div className="min-w-0">
-                        <div className="truncate font-mono text-xs font-semibold text-[#111827]">
+                        <div className="truncate font-mono text-[11.5px] font-semibold text-[var(--text-primary)]">
                           {item.segment_id}
                         </div>
-                        <div className="truncate font-mono text-[11px] text-[#5C6470]">
+                        <div className="truncate font-mono text-[10px] text-[var(--text-muted)]">
                           {item.primary_factor}
                         </div>
                       </div>
                     </div>
-                    <div className="shrink-0 text-right font-mono text-xs tabular-nums">
-                      <span className="font-semibold text-[#111827]">
+                    <div className="shrink-0 text-right font-mono text-[11px] tabular-nums">
+                      <span className="font-semibold text-[var(--text-primary)]">
                         {item.total_median_deficit_ms.toFixed(0)} ms
                       </span>
-                      <span className="ml-2 rounded-full bg-[#F4F5F7] px-1.5 py-0.5 text-[10px] font-medium text-[#4B5563]">
+                      <span className="ml-2 rounded-[4px] bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[9.5px] font-medium text-[var(--text-secondary)]">
                         {item.count}×
                       </span>
                     </div>
                   </div>
-                  <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-[#F1F3F6]">
+                  <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
                     <div
-                      className="h-full rounded-full bg-[#4B5CE7]"
+                      className="h-full rounded-full bg-[var(--accent)]"
                       style={{ width: `${widthPct.toFixed(1)}%` }}
                     />
                   </div>
@@ -77,40 +84,45 @@ export function WeaknessHistoryPanel({ weaknesses, publicSources }: WeaknessHist
       </div>
 
       <div className="vk-card p-5">
-        <div className="flex items-center justify-between border-b border-[#E6E8EE] pb-3">
-          <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-[#111827]">
-            Public Source Licensing Ledger
-          </h2>
-          <span className="font-mono text-xs tabular-nums text-[#5C6470]">
+        <div className="vk-card-header">
+          <div>
+            <span className="vk-eyebrow">Licensing</span>
+            <h2 className="vk-card-title mt-1">Public source ledger</h2>
+            <p className="vk-card-subtitle">
+              Provenance and ML-training permissions recorded for imported benchmarks.
+            </p>
+          </div>
+          <span className="vk-chip vk-chip-neutral font-mono font-medium">
             {publicSources.length} policies
           </span>
         </div>
 
         {publicSources.length === 0 ? (
-          <p className="mt-4 rounded-[10px] border border-dashed border-[#D5D9E2] bg-[#F8F9FB] px-4 py-6 text-center text-xs text-[#4B5563]">
-            No external public benchmark policies recorded in local store.
+          <p
+            role="status"
+            className="mt-4 rounded-[var(--radius-control)] border border-dashed border-[var(--border-strong)] bg-[var(--bg-well)] px-4 py-8 text-center text-[11.5px] text-[var(--text-secondary)]"
+          >
+            No external public benchmark policies recorded in the local store.
           </p>
         ) : (
-          <ul role="list" className="mt-3 divide-y divide-[#F1F3F6]">
+          <ul role="list" className="mt-2 divide-y divide-[var(--border-subtle)]">
             {publicSources.map((pol) => (
-              <li key={pol.origin_url} className="py-2.5 text-xs first:pt-1 last:pb-0">
+              <li key={pol.origin_url} className="py-3 first:pt-2.5 last:pb-0">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="truncate font-mono font-medium text-[#111827]">
+                  <span className="min-w-0 truncate font-mono text-[11px] font-medium text-[var(--text-primary)]">
                     {pol.origin_url}
                   </span>
                   <span
-                    className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${
-                      pol.ml_training_allowed
-                        ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]"
-                        : "border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]"
+                    className={`vk-chip shrink-0 font-mono ${
+                      pol.ml_training_allowed ? "vk-chip-success" : "vk-chip-warning"
                     }`}
                   >
                     <ShieldCheck className="h-3 w-3" aria-hidden="true" />
                     ml_training_allowed={String(pol.ml_training_allowed)}
                   </span>
                 </div>
-                <div className="mt-1 text-[11px] text-[#4B5563]">
-                  {pol.license_name} • uses: {pol.allowed_uses.join(", ")}
+                <div className="mt-1 text-[10.5px] leading-relaxed text-[var(--text-muted)]">
+                  {pol.license_name} · uses: {pol.allowed_uses.join(", ")}
                 </div>
               </li>
             ))}

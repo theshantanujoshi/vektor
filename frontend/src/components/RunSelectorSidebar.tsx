@@ -3,6 +3,7 @@ import {
   BarChart3,
   BookOpen,
   Compass,
+  Database,
   FlaskConical,
   LayoutDashboard,
   ShieldAlert,
@@ -34,11 +35,12 @@ interface RunSelectorSidebarProps {
   isLoading: boolean;
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
+  dataDir?: string;
 }
 
 function VektorMark() {
   return (
-    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#111827] text-white">
+    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] bg-[var(--text-primary)] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]">
       <svg
         viewBox="0 0 24 24"
         className="h-4 w-4"
@@ -72,6 +74,7 @@ export function RunSelectorSidebar({
   isLoading,
   mobileOpen = false,
   onCloseMobile,
+  dataDir,
 }: RunSelectorSidebarProps) {
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filtered = runs.filter((r) => {
@@ -117,19 +120,19 @@ export function RunSelectorSidebar({
       aria-label="Local run repository and workspace navigation"
       className={`${
         mobileOpen
-          ? "fixed inset-y-0 left-0 z-40 flex shadow-xl"
+          ? "fixed inset-y-0 left-0 z-40 flex w-[280px] shadow-[var(--shadow-popover)]"
           : "hidden lg:sticky lg:top-0 lg:flex lg:h-[100dvh]"
-      } w-72 shrink-0 flex-col border-r border-[#E6E8EE] bg-white`}
+      } shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] lg:w-[252px]`}
     >
-      <div className="flex h-16 items-center justify-between border-b border-[#E6E8EE] px-4">
+      <div className="flex h-14 items-center justify-between border-b border-[var(--border-subtle)] px-4">
         <div className="flex min-w-0 items-center gap-2.5">
           <VektorMark />
           <div className="min-w-0">
-            <div className="truncate text-sm font-semibold tracking-tight text-[#111827]">
-              vektor
+            <div className="truncate text-[13.5px] font-semibold tracking-[-0.015em] text-[var(--text-primary)]">
+              Vektor
             </div>
-            <div className="truncate text-[11px] font-medium text-[#5C6470]">
-              M1 Frozen Engine
+            <div className="truncate text-[10px] font-medium uppercase tracking-[0.07em] text-[var(--text-muted)]">
+              Analysis workstation
             </div>
           </div>
         </div>
@@ -138,14 +141,15 @@ export function RunSelectorSidebar({
             type="button"
             onClick={onCloseMobile}
             aria-label="Close navigation menu"
-            className="vk-btn flex h-9 w-9 items-center justify-center rounded-lg text-[#4B5563] hover:bg-[#F4F5F7] lg:hidden"
+            className="vk-icon-btn h-8 w-8 border-0 bg-transparent lg:hidden"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         )}
       </div>
 
-      <nav aria-label="Workspace views" className="px-3 pt-3 pb-2">
+      <nav aria-label="Workspace views" className="px-3 pb-2 pt-4">
+        <div className="vk-eyebrow px-2 pb-2">Workspace</div>
         <ul role="list" className="space-y-0.5">
           {navItems.map((item) => {
             const Icon = item.icon;
@@ -156,28 +160,32 @@ export function RunSelectorSidebar({
                   type="button"
                   onClick={() => handleNavClick(item.id)}
                   aria-current={active ? "page" : undefined}
-                  className={`vk-btn flex min-h-[36px] w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[13px] font-medium ${
+                  className={`vk-btn relative flex h-9 w-full items-center justify-between px-2.5 text-left text-[12.5px] ${
                     active
-                      ? "bg-[#F2F4F7] text-[#111827]"
-                      : "text-[#4B5563] hover:bg-[#F7F8FA] hover:text-[#111827]"
+                      ? "bg-[var(--accent-tint)] font-semibold text-[var(--text-primary)]"
+                      : "font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-well)] hover:text-[var(--text-primary)]"
                   }`}
                 >
-                  <span className="flex items-center gap-2.5">
+                  {active && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute left-0 top-1/2 h-4 w-[2px] -translate-y-1/2 rounded-full bg-[var(--accent)]"
+                    />
+                  )}
+                  <span className="flex min-w-0 items-center gap-2.5">
                     <Icon
-                      strokeWidth={1.65}
-                      className={`h-4 w-4 shrink-0 ${
-                        active ? "text-[#4B5CE7]" : "text-[#5C6470]"
+                      strokeWidth={1.7}
+                      className={`h-[15px] w-[15px] shrink-0 ${
+                        active ? "text-[var(--accent)]" : "text-[var(--text-muted)]"
                       }`}
                       aria-hidden="true"
                     />
-                    <span>{item.label}</span>
+                    <span className="truncate">{item.label}</span>
                   </span>
                   {item.badge !== undefined && (
                     <span
-                      className={`rounded-md px-1.5 py-0.5 font-mono text-[11px] tabular-nums ${
-                        active
-                          ? "bg-white text-[#111827] ring-1 ring-[#E6E8EE]"
-                          : "bg-[#F4F5F7] text-[#4B5563]"
+                      className={`ml-2 shrink-0 font-mono text-[10.5px] tabular-nums ${
+                        active ? "text-[var(--accent-active)]" : "text-[var(--text-muted)]"
                       }`}
                     >
                       {item.badge}
@@ -190,16 +198,16 @@ export function RunSelectorSidebar({
         </ul>
       </nav>
 
-      <div className="border-t border-[#E6E8EE] px-3 pt-4 pb-2.5">
-        <div className="flex items-center justify-between px-1">
-          <h2 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#5C6470]">
-            Local Runs ({filtered.length})
+      <div className="border-t border-[var(--border-subtle)] px-3 pb-2.5 pt-3">
+        <div className="flex items-center justify-between px-2">
+          <h2 className="vk-eyebrow">
+            Runs <span className="ml-1 font-mono text-[10px] text-[var(--text-faint)]">{filtered.length}</span>
           </h2>
-          <Activity className="h-3.5 w-3.5 text-[#5C6470]" aria-hidden="true" />
+          <Activity className="h-3.5 w-3.5 text-[var(--text-faint)]" aria-hidden="true" />
         </div>
         <label
           htmlFor="comp-filter"
-          className="mt-2.5 block px-1 text-[11px] font-medium text-[#4B5563]"
+          className="mt-2 block px-2 text-[10.5px] font-medium text-[var(--text-muted)]"
         >
           Comparability context
         </label>
@@ -207,7 +215,7 @@ export function RunSelectorSidebar({
           id="comp-filter"
           value={selectedCompKey ?? ""}
           onChange={(e) => onSelectCompKey(e.target.value || null)}
-          className="mt-1 min-h-[34px] w-full rounded-lg border border-[#D5D9E2] bg-[#F8F9FB] px-2.5 py-1.5 text-base font-medium text-[#111827] hover:border-[#BFC6D4] sm:text-xs"
+          className="vk-select mt-1 h-8 min-h-0 px-2 text-[11px]"
         >
           <option value="">All contexts ({groups.length})</option>
           {groups.map((g) => (
@@ -218,32 +226,29 @@ export function RunSelectorSidebar({
         </select>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-3 pb-4">
+      <div className="flex-1 overflow-y-auto px-2 pb-3">
         {isLoading ? (
-          <div className="space-y-2 py-1" aria-busy="true" aria-label="Loading runs">
+          <div className="space-y-1.5 py-1" aria-busy="true" aria-label="Loading runs">
             {[0, 1, 2, 3].map((i) => (
-              <div
-                key={i}
-                className="h-14 animate-pulse rounded-[10px] border border-[#E6E8EE] bg-[#F4F5F7]"
-              />
+              <div key={i} className="vk-skeleton h-12" />
             ))}
           </div>
         ) : filtered.length === 0 ? (
           <div
             role="status"
-            className="rounded-[10px] border border-dashed border-[#D5D9E2] bg-[#F8F9FB] p-4 text-center text-xs text-[#4B5563]"
+            className="mx-1 rounded-[var(--radius-control)] border border-dashed border-[var(--border-strong)] bg-[var(--bg-well)] p-4 text-center text-[11px] leading-relaxed text-[var(--text-secondary)]"
           >
             {normalizedQuery
               ? `No runs match "${searchQuery}".`
-              : "No runs stored yet. Seed the M1 baseline suite or upload telemetry."}
+              : "No runs stored yet. Seed the baseline suite or upload telemetry."}
           </div>
         ) : (
-          <ul role="list" className="divide-y divide-[#F1F3F6]">
+          <ul role="list" className="space-y-0.5">
             {filtered.map((run) => {
               const active = run.run_id === selectedRunId;
               const secs = (run.total_time_ms / 1000).toFixed(3);
               return (
-                <li key={run.run_id} className="py-1 first:pt-0">
+                <li key={run.run_id}>
                   <button
                     type="button"
                     aria-current={active ? "true" : undefined}
@@ -251,59 +256,60 @@ export function RunSelectorSidebar({
                       onSelectRun(run.run_id);
                       onCloseMobile?.();
                     }}
-                    className={`vk-btn w-full rounded-[10px] px-2.5 py-2 text-left ${
+                    className={`vk-btn relative w-full px-2.5 py-2 text-left ${
                       active
-                        ? "bg-[#EEF1FF] text-[#111827] ring-1 ring-[#4B5CE7]"
-                        : "bg-white text-[#4B5563] hover:bg-[#F7F8FA]"
+                        ? "bg-[var(--accent-tint)] text-[var(--text-primary)]"
+                        : "text-[var(--text-secondary)] hover:bg-[var(--bg-well)]"
                     }`}
                   >
+                    {active && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute left-0 top-1/2 h-7 w-[2px] -translate-y-1/2 rounded-full bg-[var(--accent)]"
+                      />
+                    )}
                     <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-semibold text-[#111827]">
+                      <span className="inline-flex min-w-0 items-center gap-1.5 text-[10.5px] font-medium text-[var(--text-primary)]">
                         {run.is_reference ? (
                           <Trophy
-                            strokeWidth={1.75}
-                            className="h-3.5 w-3.5 shrink-0 text-[#B45309]"
+                            strokeWidth={1.8}
+                            className="h-3 w-3 shrink-0 text-[var(--warning)]"
                             aria-hidden="true"
                           />
                         ) : (
                           <User
-                            strokeWidth={1.75}
-                            className={`h-3.5 w-3.5 shrink-0 ${
-                              active ? "text-[#4B5CE7]" : "text-[#5C6470]"
+                            strokeWidth={1.8}
+                            className={`h-3 w-3 shrink-0 ${
+                              active ? "text-[var(--accent)]" : "text-[var(--text-faint)]"
                             }`}
                             aria-hidden="true"
                           />
                         )}
                         <span className="truncate font-mono">{run.run_id}</span>
                       </span>
-                      <span className="shrink-0 font-mono text-xs font-semibold tabular-nums text-[#111827]">
+                      <span className="shrink-0 font-mono text-[11px] font-semibold tabular-nums text-[var(--text-primary)]">
                         {secs}s
                       </span>
                     </div>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.04em]">
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-[18px] text-[9.5px] font-medium uppercase tracking-[0.04em]">
                       <span
-                        className={`rounded-full px-1.5 py-0.5 ${
-                          run.is_reference
-                            ? "bg-[#FFFBEB] text-[#92400E]"
-                            : "bg-[#F4F5F7] text-[#4B5563]"
-                        }`}
+                        className={
+                          run.is_reference ? "text-[var(--warning)]" : "text-[var(--text-muted)]"
+                        }
                       >
-                        {run.is_reference ? "REF" : "PLAYER"}
+                        {run.is_reference ? "Reference" : "Player"}
                       </span>
                       {run.has_attributions && (
-                        <span className="rounded-full bg-[#ECFDF5] px-1.5 py-0.5 text-[#065F46]">
-                          ANALYZED
+                        <span className="inline-flex items-center gap-1 text-[var(--success)]">
+                          <span className="h-1 w-1 rounded-full bg-[var(--success)]" aria-hidden="true" />
+                          Analyzed
                         </span>
                       )}
-                      {!run.completed && (
-                        <span className="rounded-full bg-[#FFF1F2] px-1.5 py-0.5 text-[#9F1239]">
-                          DNF
-                        </span>
-                      )}
+                      {!run.completed && <span className="text-[var(--danger)]">DNF</span>}
                       {run.public_policy && !run.public_policy.ml_training_allowed && (
-                        <span className="inline-flex items-center gap-0.5 rounded-full bg-[#FFFBEB] px-1.5 py-0.5 text-[#92400E]">
+                        <span className="inline-flex items-center gap-0.5 text-[var(--warning)]">
                           <ShieldAlert className="h-2.5 w-2.5" aria-hidden="true" />
-                          NO-ML
+                          No-ML
                         </span>
                       )}
                     </div>
@@ -313,6 +319,21 @@ export function RunSelectorSidebar({
             })}
           </ul>
         )}
+      </div>
+
+      <div className="border-t border-[var(--border-subtle)] px-4 py-2.5">
+        {dataDir && (
+          <div
+            title={dataDir}
+            className="flex items-center gap-1.5 text-[10px] text-[var(--text-muted)]"
+          >
+            <Database className="h-3 w-3 shrink-0 text-[var(--text-faint)]" aria-hidden="true" />
+            <span className="truncate font-mono">{dataDir}</span>
+          </div>
+        )}
+        <div className="mt-1 text-[9.5px] font-medium uppercase tracking-[0.06em] text-[var(--text-faint)]">
+          M1–M3 · local-first
+        </div>
       </div>
     </aside>
   );

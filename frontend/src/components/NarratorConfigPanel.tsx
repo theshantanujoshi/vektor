@@ -37,39 +37,50 @@ export function NarratorConfigPanel({ status, onRefresh, onClose }: NarratorConf
     }
   };
 
+  const statusChip =
+    status.status_code === "ready"
+      ? { label: "Ready", cls: "vk-chip-success" }
+      : status.status_code === "model_not_configured"
+        ? { label: "Select model", cls: "vk-chip-warning" }
+        : status.status_code === "model_unavailable"
+          ? { label: "Model missing", cls: "vk-chip-warning" }
+          : { label: "Offline", cls: "vk-chip-neutral" };
+
   return (
     <section
       id="narrator-config-panel"
       aria-label="Local LLM Coaching Narrator Configuration"
       className="vk-card p-5"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E6E8EE] pb-3.5">
-        <div className="flex items-center gap-2">
-          <Sparkles className="h-4 w-4 text-[#4B5CE7]" aria-hidden="true" />
+      <div className="vk-card-header">
+        <div className="flex items-start gap-2.5">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] bg-[var(--accent-tint)] text-[var(--accent)]">
+            <Sparkles className="h-4 w-4" aria-hidden="true" />
+          </span>
           <div>
-            <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-[#111827]">
-              Local LLM Coaching Narrator (M3)
-            </h2>
-            <p className="mt-0.5 text-xs text-[#5C6470]">
-              {status.detail} · Queue: {status.queued_count} queued / {status.running_count} running
+            <span className="vk-eyebrow">Local Coach</span>
+            <h2 className="vk-card-title mt-0.5">Grounded explanation settings</h2>
+            <p className="vk-card-subtitle">
+              {status.detail} · Queue {status.queued_count} queued / {status.running_count} running
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
+          <span className={`vk-chip ${statusChip.cls}`}>{statusChip.label}</span>
           <button
             type="button"
             onClick={onRefresh}
-            className="vk-btn inline-flex min-h-[30px] items-center gap-1 rounded-full border border-[#E6E8EE] bg-[#F8F9FB] px-3 py-1 text-xs font-medium text-[#374151] hover:bg-[#ECEEF2]"
+            className="vk-btn vk-btn-secondary vk-btn-sm"
           >
             <RefreshCw className="h-3 w-3" aria-hidden="true" />
-            Refresh Probe
+            Refresh probe
           </button>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close narrator configuration"
-            className="vk-btn flex h-8 w-8 items-center justify-center rounded-lg text-[#4B5563] hover:bg-[#F4F5F7]"
+            className="vk-icon-btn h-8 w-8"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -77,21 +88,15 @@ export function NarratorConfigPanel({ status, onRefresh, onClose }: NarratorConf
       </div>
 
       {formError && (
-        <div
-          role="alert"
-          className="mt-3 rounded-lg border border-[#FECDD3] bg-[#FFF1F2] px-3 py-2 text-xs text-[#9F1239]"
-        >
+        <div role="alert" className="vk-alert vk-alert-danger mt-3">
           {formError}
         </div>
       )}
 
       <form onSubmit={handleSubmit} className="mt-4 grid grid-cols-1 gap-3.5 sm:grid-cols-12">
         <div className="sm:col-span-5">
-          <label
-            htmlFor="narrator-base-url"
-            className="block text-[11px] font-medium text-[#374151]"
-          >
-            Narrator Endpoint URL
+          <label htmlFor="narrator-base-url" className="vk-label">
+            Narrator endpoint URL
           </label>
           <input
             id="narrator-base-url"
@@ -99,25 +104,22 @@ export function NarratorConfigPanel({ status, onRefresh, onClose }: NarratorConf
             value={baseUrl}
             onChange={(e) => setBaseUrl(e.target.value)}
             placeholder="http://127.0.0.1:11434/v1"
-            className="mt-1 w-full rounded-lg border border-[#D5D9E2] bg-white px-3 py-1.5 font-mono text-xs text-[#111827] focus:border-[#4B5CE7]"
+            className="vk-input mt-1.5 font-mono text-[11px]"
           />
         </div>
 
         <div className="sm:col-span-4">
-          <label
-            htmlFor="narrator-model-select"
-            className="block text-[11px] font-medium text-[#374151]"
-          >
-            Local Model
+          <label htmlFor="narrator-model-select" className="vk-label">
+            Local model
           </label>
           {status.available_models.length > 0 ? (
             <select
               id="narrator-model-select"
               value={modelId}
               onChange={(e) => setModelId(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#D5D9E2] bg-white px-3 py-1.5 font-mono text-xs text-[#111827] focus:border-[#4B5CE7]"
+              className="vk-select mt-1.5 font-mono text-[11px]"
             >
-              <option value="">-- Select discovered model --</option>
+              <option value="">Select discovered model</option>
               {status.available_models.map((m) => (
                 <option key={m} value={m}>
                   {m}
@@ -134,7 +136,7 @@ export function NarratorConfigPanel({ status, onRefresh, onClose }: NarratorConf
               value={modelId}
               onChange={(e) => setModelId(e.target.value)}
               placeholder="e.g. qwen2.5:7b-instruct"
-              className="mt-1 w-full rounded-lg border border-[#D5D9E2] bg-white px-3 py-1.5 font-mono text-xs text-[#111827] focus:border-[#4B5CE7]"
+              className="vk-input mt-1.5 font-mono text-[11px]"
             />
           )}
         </div>
@@ -143,25 +145,25 @@ export function NarratorConfigPanel({ status, onRefresh, onClose }: NarratorConf
           <button
             type="submit"
             disabled={updateMut.isPending}
-            className="vk-btn inline-flex min-h-[34px] w-full items-center justify-center rounded-full bg-[#4B5CE7] px-4 py-1.5 text-xs font-medium text-white hover:bg-[#3F4FD6] disabled:opacity-55"
+            className="vk-btn vk-btn-primary w-full"
           >
             {updateMut.isPending ? "Saving…" : "Save Narrator Config"}
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-12">
-          <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[#4B5563]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3 sm:col-span-12">
+          <label className="inline-flex cursor-pointer items-center gap-2 text-[11px] text-[var(--text-secondary)]">
             <input
               type="checkbox"
               checked={allowRemote}
               onChange={(e) => setAllowRemote(e.target.checked)}
-              className="h-3.5 w-3.5 rounded border-[#D1D5DB] text-[#4B5CE7]"
+              className="vk-checkbox"
             />
             <span>Allow non-loopback endpoint (explicit privacy override)</span>
           </label>
-          <span className="inline-flex items-center gap-1 text-[11px] text-[#5C6470]">
-            <ShieldCheck className="h-3.5 w-3.5 text-[#15803D]" aria-hidden="true" />
-            Analytical math frozen; LLM output verified deterministically
+          <span className="inline-flex items-center gap-1 text-[10px] text-[var(--text-muted)]">
+            <ShieldCheck className="h-3.5 w-3.5 text-[var(--success)]" aria-hidden="true" />
+            Analytical math frozen · LLM output verified deterministically
           </span>
         </div>
       </form>

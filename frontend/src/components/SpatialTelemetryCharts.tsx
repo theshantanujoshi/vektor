@@ -126,15 +126,15 @@ export function SpatialTelemetryCharts({
             y={padT}
             width={Math.max(1, bandW)}
             height={plotH}
-            fill={isSelected ? "#4B5CE7" : i % 2 === 0 ? "#F4F6FA" : "#FFFFFF"}
-            fillOpacity={isSelected ? 0.1 : 0.7}
+            fill={isSelected ? "var(--accent)" : i % 2 === 0 ? "var(--bg-well)" : "#FFFFFF"}
+            fillOpacity={isSelected ? 0.07 : 0.65}
           />
-          <line x1={x0} y1={padT} x2={x0} y2={h - padB} stroke="#E6E8EE" strokeWidth={1} />
+          <line x1={x0} y1={padT} x2={x0} y2={h - padB} stroke="var(--border-subtle)" strokeWidth={1} />
           {bandW >= 24 && (
             <text
               x={x0 + 5}
               y={h - 5}
-              fill={isSelected ? "#4B5CE7" : "#5C6470"}
+              fill={isSelected ? "var(--accent)" : "var(--text-muted)"}
               fontSize="9.5"
               fontWeight={isSelected ? "600" : "500"}
             >
@@ -228,7 +228,8 @@ export function SpatialTelemetryCharts({
     padB,
   );
 
-  const deltaStroke = deltaPositive ? "#E11D48" : "#4B5CE7";
+  const deltaStroke = deltaPositive ? "var(--perf-negative)" : "var(--perf-positive)";
+  const deltaTone = deltaPositive ? "text-[var(--perf-negative)]" : "text-[var(--perf-positive)]";
   const wholeDelta = Math.trunc(finalDeltaMs);
   const fracDelta = Math.abs(finalDeltaMs - wholeDelta)
     .toFixed(1)
@@ -239,34 +240,42 @@ export function SpatialTelemetryCharts({
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-[13px] font-medium text-[#4B5563]">
-              Cumulative Delta vs <span className="font-mono text-[#111827]">{aligned.matched_line_id}</span>
-            </h2>
+            <span className="vk-eyebrow">Spatial telemetry</span>
             {!aligned.completed_track && (
-              <span className="rounded-full bg-[#FFF1F2] px-2 py-0.5 text-[11px] font-semibold text-[#9F1239]">
-                DNF • {(aligned.coverage_ratio * 100).toFixed(0)}% covered
+              <span className="vk-chip vk-chip-danger">
+                DNF · {(aligned.coverage_ratio * 100).toFixed(0)}% covered
               </span>
             )}
           </div>
 
-          <div className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1">
-            <div className="font-mono text-[22px] font-semibold leading-tight tracking-[-0.025em] tabular-nums text-[#111827]">
-              {finalDeltaMs >= 0 ? "+" : ""}
-              {wholeDelta}
-              <span className="text-base font-medium text-[#5C6470]">{fracDelta} ms</span>
+          <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+            <h2 className="vk-card-title">Cumulative delta</h2>
+            <span className="text-[11px] text-[var(--text-muted)]">
+              vs <span className="font-mono font-medium text-[var(--text-secondary)]">{aligned.matched_line_id}</span>
+            </span>
+          </div>
+
+          <div className="mt-2 flex flex-wrap items-end gap-x-5 gap-y-2">
+            <div>
+              <div className="vk-stat-label">Final Δt</div>
+              <div className={`mt-1 font-mono text-[27px] font-semibold leading-none tracking-[-0.035em] tabular-nums ${deltaTone}`}>
+                {finalDeltaMs >= 0 ? "+" : ""}
+                {wholeDelta}
+                <span className="ml-1 text-[13px] font-medium tracking-normal opacity-70">{fracDelta} ms</span>
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5 text-xs font-medium tabular-nums">
-              <span className="inline-flex items-center gap-0.5 text-[#15803D]">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-medium tabular-nums">
+              <span className="inline-flex items-center gap-0.5 text-[var(--perf-positive)]">
                 <ArrowUpRight strokeWidth={2} className="h-3.5 w-3.5" aria-hidden="true" />
                 {peakSpeed.toFixed(1)} km/h peak
                 {maxSpeedDelta > 0 ? ` (+${maxSpeedDelta.toFixed(1)})` : ""}
               </span>
-              <span className="inline-flex items-center gap-0.5 text-[#BE123C]">
+              <span className="inline-flex items-center gap-0.5 text-[var(--perf-negative)]">
                 <ArrowDownRight strokeWidth={2} className="h-3.5 w-3.5" aria-hidden="true" />
                 {minSpeedDelta.toFixed(1)} km/h min Δv
               </span>
-              <span className="rounded-full bg-[#F4F5F7] px-2 py-0.5 font-mono text-[11px] text-[#4B5563]">
+              <span className="vk-chip vk-chip-neutral font-mono font-medium">
                 RMS {aligned.alignment_rms_error_m.toFixed(2)} m
               </span>
             </div>
@@ -276,7 +285,7 @@ export function SpatialTelemetryCharts({
         <div
           role="group"
           aria-label="Telemetry chart view mode"
-          className="inline-flex shrink-0 self-start rounded-lg border border-[#E6E8EE] bg-[#F4F5F7] p-0.5"
+          className="vk-tab-group shrink-0 self-start"
         >
           {(
             [
@@ -291,11 +300,7 @@ export function SpatialTelemetryCharts({
               type="button"
               onClick={() => setPlotMode(mode)}
               aria-pressed={plotMode === mode}
-              className={`vk-btn min-h-[28px] rounded-md px-2.5 py-1 text-xs font-medium ${
-                plotMode === mode
-                  ? "bg-white text-[#111827] ring-1 ring-[#E6E8EE]"
-                  : "text-[#4B5563] hover:text-[#111827]"
-              }`}
+              className="vk-tab"
             >
               {label}
             </button>
@@ -304,34 +309,40 @@ export function SpatialTelemetryCharts({
       </div>
 
       {/* Synchronized Spatial Readout + Keyboard Scrubber */}
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F4F5F7] px-3 py-1.5 font-mono text-[11px] tabular-nums text-[#374151]">
+      <div className="vk-inset-flat mt-3 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 font-mono text-[10.5px] tabular-nums text-[var(--text-secondary)]">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
           {hoverIdx !== null ? (
             <>
               <span>
-                <strong>s</strong>={(aligned.s_grid_m[hoverIdx] ?? 0).toFixed(0)}m
+                <strong className="font-medium text-[var(--text-muted)]">s</strong>=
+                {(aligned.s_grid_m[hoverIdx] ?? 0).toFixed(0)}m
               </span>
               <span>
-                <strong>Δt</strong>={(aligned.cum_delta_ms[hoverIdx] ?? 0).toFixed(0)} ms
+                <strong className="font-medium text-[var(--text-muted)]">Δt</strong>=
+                {(aligned.cum_delta_ms[hoverIdx] ?? 0).toFixed(0)} ms
               </span>
               <span>
-                <strong>Δv</strong>={(aligned.speed_delta_kmh[hoverIdx] ?? 0).toFixed(1)} km/h (
+                <strong className="font-medium text-[var(--text-muted)]">Δv</strong>=
+                {(aligned.speed_delta_kmh[hoverIdx] ?? 0).toFixed(1)} km/h (
                 {(aligned.player_speed_kmh[hoverIdx] ?? 0).toFixed(1)} vs{" "}
                 {(aligned.ref_speed_kmh[hoverIdx] ?? 0).toFixed(1)})
               </span>
               <span>
-                <strong>lat</strong>={(aligned.lateral_offset_vs_line_m[hoverIdx] ?? 0).toFixed(2)} m
+                <strong className="font-medium text-[var(--text-muted)]">lat</strong>=
+                {(aligned.lateral_offset_vs_line_m[hoverIdx] ?? 0).toFixed(2)} m
               </span>
               <span>
-                <strong>thr</strong>={((aligned.throttle[hoverIdx] ?? 0) * 100).toFixed(0)}%
+                <strong className="font-medium text-[var(--text-muted)]">thr</strong>=
+                {((aligned.throttle[hoverIdx] ?? 0) * 100).toFixed(0)}%
               </span>
               <span>
-                <strong>brk</strong>={((aligned.brake[hoverIdx] ?? 0) * 100).toFixed(0)}%
+                <strong className="font-medium text-[var(--text-muted)]">brk</strong>=
+                {((aligned.brake[hoverIdx] ?? 0) * 100).toFixed(0)}%
               </span>
             </>
           ) : (
-            <span className="font-sans text-[#4B5563]">
-              Hover plots or use scrubber to inspect synchronized progress
+            <span className="font-sans text-[var(--text-muted)]">
+              Hover plots or use the scrubber to inspect synchronized progress
             </span>
           )}
         </div>
@@ -348,13 +359,13 @@ export function SpatialTelemetryCharts({
             step={1}
             value={Math.round(hoveredS ?? 0)}
             onChange={(e) => onHoverS(Number(e.target.value))}
-            className="h-1.5 w-24 cursor-pointer accent-[#4B5CE7]"
+            className="h-1.5 w-24 cursor-pointer accent-[var(--accent)]"
           />
           {hoveredS !== null && (
             <button
               type="button"
               onClick={() => onHoverS(null)}
-              className="font-sans text-[11px] font-medium text-[#4B5CE7] hover:underline"
+              className="font-sans text-[10.5px] font-medium text-[var(--accent)] hover:underline"
             >
               Reset
             </button>
@@ -365,23 +376,25 @@ export function SpatialTelemetryCharts({
       <div className="mt-3 space-y-2.5">
         {(plotMode === "all" || plotMode === "delta") && (
           <div>
-            <div className="mb-1 flex items-center justify-between text-[11px] font-medium text-[#4B5563]">
-              <span>Cumulative Time Delta (ms)</span>
-              <span className="font-mono tabular-nums text-[#111827]">
+            <div className="mb-1 flex items-center justify-between text-[10.5px] font-medium text-[var(--text-muted)]">
+              <span>Cumulative time delta <span className="text-[var(--text-faint)]">(ms)</span></span>
+              <span className="font-mono tabular-nums text-[var(--text-primary)]">
                 Final {finalDeltaMs.toFixed(0)} ms
               </span>
             </div>
             <svg
               viewBox={`0 0 ${w} ${h}`}
+              role="img"
+              aria-label="Cumulative time delta against the matched reference line"
               onPointerMove={handleMove}
               onPointerLeave={() => onHoverS(null)}
               className={`${
                 plotMode === "all" ? "h-28" : "h-52"
-              } w-full cursor-crosshair rounded-[10px] border border-[#E6E8EE] bg-white`}
+              } w-full cursor-crosshair rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-white`}
             >
               <defs>
                 <linearGradient id={deltaGradId} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={deltaStroke} stopOpacity="0.16" />
+                  <stop offset="0%" stopColor={deltaStroke} stopOpacity="0.1" />
                   <stop offset="100%" stopColor={deltaStroke} stopOpacity="0.0" />
                 </linearGradient>
               </defs>
@@ -391,13 +404,13 @@ export function SpatialTelemetryCharts({
                 y1={deltaZeroY}
                 x2={w - padR}
                 y2={deltaZeroY}
-                stroke="#CBD5E1"
+                stroke="var(--border-strong)"
                 strokeDasharray="3 3"
               />
-              <text x={padL - 7} y={padT + 9} textAnchor="end" fill="#5C6470" fontSize="9.5">
+              <text x={padL - 7} y={padT + 9} textAnchor="end" fill="var(--text-muted)" fontSize="9.5">
                 {ranges.dMax.toFixed(0)}
               </text>
-              <text x={padL - 7} y={h - padB} textAnchor="end" fill="#5C6470" fontSize="9.5">
+              <text x={padL - 7} y={h - padB} textAnchor="end" fill="var(--text-muted)" fontSize="9.5">
                 {ranges.dMin.toFixed(0)}
               </text>
               <polygon points={coordsToArea(deltaCoords, deltaZeroY)} fill={`url(#${deltaGradId})`} />
@@ -410,7 +423,7 @@ export function SpatialTelemetryCharts({
               />
               {cursorX !== null && hoverIdx !== null && deltaCoords[hoverIdx] && (
                 <g pointerEvents="none">
-                  <line x1={cursorX} y1={padT} x2={cursorX} y2={h - padB} stroke="#111827" strokeWidth={1} />
+                  <line x1={cursorX} y1={padT} x2={cursorX} y2={h - padB} stroke="var(--text-primary)" strokeWidth={1} />
                   <circle
                     cx={deltaCoords[hoverIdx].x}
                     cy={deltaCoords[hoverIdx].y}
@@ -427,30 +440,32 @@ export function SpatialTelemetryCharts({
 
         {(plotMode === "all" || plotMode === "speed") && (
           <div>
-            <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-[#4B5563]">
-              <span>Speed Trace (km/h)</span>
+            <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-[10.5px] font-medium text-[var(--text-muted)]">
+              <span>Speed trace <span className="text-[var(--text-faint)]">(km/h)</span></span>
               <span className="flex items-center gap-3">
                 <span className="inline-flex items-center gap-1">
-                  <span className="h-0.5 w-3 bg-[#4B5CE7]" /> Player
+                  <span className="h-0.5 w-3 bg-[var(--accent)]" /> Player
                 </span>
                 <span className="inline-flex items-center gap-1">
-                  <span className="h-0.5 w-3 border-t-2 border-dashed border-[#D97706]" />{" "}
+                  <span className="h-0.5 w-3 border-t-2 border-dashed border-[var(--warning)]" />{" "}
                   {aligned.matched_line_id}
                 </span>
               </span>
             </div>
             <svg
               viewBox={`0 0 ${w} ${h}`}
+              role="img"
+              aria-label="Player and reference speed traces along the track"
               onPointerMove={handleMove}
               onPointerLeave={() => onHoverS(null)}
               className={`${
                 plotMode === "all" ? "h-28" : "h-52"
-              } w-full cursor-crosshair rounded-[10px] border border-[#E6E8EE] bg-white`}
+              } w-full cursor-crosshair rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-white`}
             >
               <defs>
                 <linearGradient id={speedGradId} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#4B5CE7" stopOpacity="0.14" />
-                  <stop offset="100%" stopColor="#4B5CE7" stopOpacity="0.0" />
+                  <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.1" />
+                  <stop offset="100%" stopColor="var(--accent)" stopOpacity="0.0" />
                 </linearGradient>
               </defs>
               {renderSegmentsBackdrop()}
@@ -459,13 +474,13 @@ export function SpatialTelemetryCharts({
                 y1={padT + plotH / 2}
                 x2={w - padR}
                 y2={padT + plotH / 2}
-                stroke="#EAECEF"
+                stroke="var(--border-subtle)"
                 strokeDasharray="3 3"
               />
-              <text x={padL - 7} y={padT + 9} textAnchor="end" fill="#5C6470" fontSize="9.5">
+              <text x={padL - 7} y={padT + 9} textAnchor="end" fill="var(--text-muted)" fontSize="9.5">
                 {ranges.sMax.toFixed(0)}
               </text>
-              <text x={padL - 7} y={h - padB} textAnchor="end" fill="#5C6470" fontSize="9.5">
+              <text x={padL - 7} y={h - padB} textAnchor="end" fill="var(--text-muted)" fontSize="9.5">
                 {ranges.sMin.toFixed(0)}
               </text>
               <polygon
@@ -475,25 +490,25 @@ export function SpatialTelemetryCharts({
               <polyline
                 points={coordsToPolyline(refSpeedCoords)}
                 fill="none"
-                stroke="#D97706"
+                stroke="var(--warning)"
                 strokeDasharray="5 3"
                 strokeWidth={1.6}
               />
               <polyline
                 points={coordsToPolyline(playerSpeedCoords)}
                 fill="none"
-                stroke="#4B5CE7"
+                stroke="var(--accent)"
                 strokeWidth={2}
                 strokeLinejoin="round"
               />
               {cursorX !== null && hoverIdx !== null && playerSpeedCoords[hoverIdx] && (
                 <g pointerEvents="none">
-                  <line x1={cursorX} y1={padT} x2={cursorX} y2={h - padB} stroke="#111827" strokeWidth={1} />
+                  <line x1={cursorX} y1={padT} x2={cursorX} y2={h - padB} stroke="var(--text-primary)" strokeWidth={1} />
                   <circle
                     cx={playerSpeedCoords[hoverIdx].x}
                     cy={playerSpeedCoords[hoverIdx].y}
                     r={3.5}
-                    fill="#4B5CE7"
+                    fill="var(--accent)"
                     stroke="#FFFFFF"
                     strokeWidth={1.5}
                   />
@@ -505,50 +520,52 @@ export function SpatialTelemetryCharts({
 
         {(plotMode === "all" || plotMode === "inputs") && (
           <div>
-            <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-[#4B5563]">
-              <span>Inputs &amp; Line Offset (m)</span>
+            <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-[10.5px] font-medium text-[var(--text-muted)]">
+              <span>Inputs &amp; line offset <span className="text-[var(--text-faint)]">(m)</span></span>
               <span className="flex items-center gap-3">
                 <span className="inline-flex items-center gap-1">
-                  <span className="h-0.5 w-3 bg-[#16A34A]" /> Throttle
+                  <span className="h-0.5 w-3 bg-[var(--success)]" /> Throttle
                 </span>
                 <span className="inline-flex items-center gap-1">
-                  <span className="h-0.5 w-3 bg-[#E11D48]" /> Brake
+                  <span className="h-0.5 w-3 bg-[var(--danger)]" /> Brake
                 </span>
                 <span className="inline-flex items-center gap-1">
-                  <span className="h-0.5 w-3 bg-[#0284C7]" /> Lat offset
+                  <span className="h-0.5 w-3 bg-[var(--info)]" /> Lat offset
                 </span>
               </span>
             </div>
             <svg
               viewBox={`0 0 ${w} ${h}`}
+              role="img"
+              aria-label="Throttle, brake, and lateral line offset traces"
               onPointerMove={handleMove}
               onPointerLeave={() => onHoverS(null)}
               className={`${
                 plotMode === "all" ? "h-24" : "h-52"
-              } w-full cursor-crosshair rounded-[10px] border border-[#E6E8EE] bg-white`}
+              } w-full cursor-crosshair rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-white`}
             >
               {renderSegmentsBackdrop()}
               <polyline
                 points={coordsToPolyline(throttleCoords)}
                 fill="none"
-                stroke="#16A34A"
+                stroke="var(--success)"
                 strokeWidth={1.65}
               />
               <polyline
                 points={coordsToPolyline(brakeCoords)}
                 fill="none"
-                stroke="#E11D48"
+                stroke="var(--danger)"
                 strokeWidth={1.75}
               />
               <polyline
                 points={coordsToPolyline(latCoords)}
                 fill="none"
-                stroke="#0284C7"
+                stroke="var(--info)"
                 strokeWidth={1.4}
                 opacity={0.85}
               />
               {cursorX !== null && (
-                <line x1={cursorX} y1={padT} x2={cursorX} y2={h - padB} stroke="#111827" strokeWidth={1} />
+                <line x1={cursorX} y1={padT} x2={cursorX} y2={h - padB} stroke="var(--text-primary)" strokeWidth={1} />
               )}
             </svg>
           </div>

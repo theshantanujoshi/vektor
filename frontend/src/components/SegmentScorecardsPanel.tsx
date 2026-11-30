@@ -18,13 +18,13 @@ function SegmentKindBadge({ kind, selected }: { kind: string; selected: boolean 
           : CornerDownLeft;
   return (
     <span
-      className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border ${
+      className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] border ${
         selected
-          ? "border-[#CFD6FC] bg-[#EEF1FF] text-[#4B5CE7]"
-          : "border-[#E6E8EE] bg-[#F8F9FB] text-[#4B5563]"
+          ? "border-[var(--accent-border)] bg-[var(--accent-tint)] text-[var(--accent)]"
+          : "border-[var(--border-subtle)] bg-[var(--bg-well)] text-[var(--text-muted)]"
       }`}
     >
-      <Icon strokeWidth={1.65} className="h-3.5 w-3.5" aria-hidden="true" />
+      <Icon strokeWidth={1.7} className="h-3.5 w-3.5" aria-hidden="true" />
     </span>
   );
 }
@@ -37,39 +37,35 @@ export function SegmentScorecardsPanel({
   if (outcomes.length === 0) return null;
 
   return (
-    <section
-      aria-label="Segment performance scorecards"
-      className="vk-card p-5"
-    >
-      <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+    <section aria-label="Segment performance scorecards" className="vk-card p-5">
+      <div className="vk-card-header">
         <div>
-          <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-[#111827]">
-            Segment Scorecards
-          </h2>
-          <p className="mt-0.5 text-xs text-[#5C6470]">
-            Click a segment to highlight across map, charts, attributions, and hypotheses.
+          <span className="vk-eyebrow">Segment Scorecards</span>
+          <h2 className="vk-card-title mt-1">Per-segment execution</h2>
+          <p className="vk-card-subtitle">
+            Select a segment to synchronize the map, plots, attributions, and hypotheses.
           </p>
         </div>
-        <span className="rounded-full bg-[#F4F5F7] px-2.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-[#4B5563]">
+        <span className="vk-chip vk-chip-neutral font-mono font-medium">
           {outcomes.length} segments
         </span>
       </div>
 
-      <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-left text-xs text-[#111827]">
+      <div className="vk-scroll-x mt-3">
+        <table className="vk-table min-w-[780px]" aria-label="Segment execution metrics">
           <thead>
-            <tr className="border-b border-[#E6E8EE] text-[11px] font-semibold uppercase tracking-[0.05em] text-[#5C6470]">
-              <th className="py-2 pr-4">Segment</th>
-              <th className="py-2 pr-4">Type</th>
-              <th className="py-2 pr-4 text-right">Elapsed</th>
-              <th className="py-2 pr-4 text-right">Entry / Min / Exit (km/h)</th>
-              <th className="py-2 pr-4 text-right">Brake Overlap</th>
-              <th className="py-2 pr-4 text-right">Full Throttle</th>
-              <th className="py-2 pr-4 text-right">Mean |Lat|</th>
-              <th className="py-2 text-right">Status</th>
+            <tr>
+              <th>Segment</th>
+              <th>Type</th>
+              <th className="text-right">Elapsed</th>
+              <th className="text-right">Entry / min / exit (km/h)</th>
+              <th className="text-right">Brake overlap</th>
+              <th className="text-right">Full throttle</th>
+              <th className="text-right">Mean |lat|</th>
+              <th className="text-right">Status</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#F1F3F6]">
+          <tbody>
             {outcomes.map((seg) => {
               const selected = selectedSegmentId === seg.segment_id;
               const brakeOverlap = seg.metrics.brake_overlap_ms ?? 0;
@@ -77,12 +73,11 @@ export function SegmentScorecardsPanel({
               return (
                 <tr
                   key={seg.outcome_id}
+                  data-selected={selected}
                   onClick={() => onSelectSegment(seg.segment_id)}
-                  className={`cursor-pointer transition-colors ${
-                    selected ? "bg-[#EEF1FF]/60" : "hover:bg-[#F8F9FB]"
-                  }`}
+                  className={`cursor-pointer ${selected ? "" : "hover:bg-[var(--bg-well)]"}`}
                 >
-                  <td className="py-2.5 pr-4">
+                  <td className="pr-4">
                     <div className="flex items-center gap-2.5">
                       <SegmentKindBadge kind={seg.segment_kind} selected={selected} />
                       <button
@@ -91,40 +86,38 @@ export function SegmentScorecardsPanel({
                           e.stopPropagation();
                           onSelectSegment(seg.segment_id);
                         }}
-                        className={`font-mono text-xs font-semibold hover:underline ${
-                          selected ? "text-[#4B5CE7]" : "text-[#111827]"
+                        className={`font-mono text-[11px] font-semibold hover:underline ${
+                          selected ? "text-[var(--accent)]" : "text-[var(--text-primary)]"
                         }`}
                       >
                         {seg.segment_id}
                       </button>
                     </div>
                   </td>
-                  <td className="py-2.5 pr-4 capitalize text-[#4B5563]">{seg.segment_kind}</td>
-                  <td className="py-2.5 pr-4 text-right font-mono font-medium tabular-nums">
+                  <td className="pr-4 capitalize">{seg.segment_kind}</td>
+                  <td className="pr-4 text-right font-mono font-medium tabular-nums text-[var(--text-primary)]">
                     {seg.elapsed_ms.toFixed(0)} ms
                   </td>
-                  <td className="py-2.5 pr-4 text-right font-mono tabular-nums text-[#374151]">
+                  <td className="pr-4 text-right font-mono tabular-nums">
                     {seg.entry_speed_kmh.toFixed(1)} / {seg.min_speed_kmh.toFixed(1)} /{" "}
                     {seg.exit_speed_kmh.toFixed(1)}
                   </td>
-                  <td className="py-2.5 pr-4 text-right font-mono tabular-nums text-[#374151]">
+                  <td className="pr-4 text-right font-mono tabular-nums">
                     {brakeOverlap.toFixed(0)} ms
                   </td>
-                  <td className="py-2.5 pr-4 text-right font-mono tabular-nums text-[#374151]">
+                  <td className="pr-4 text-right font-mono tabular-nums">
                     {throttleRatio.toFixed(0)}%
                   </td>
-                  <td className="py-2.5 pr-4 text-right font-mono tabular-nums text-[#374151]">
+                  <td className="pr-4 text-right font-mono tabular-nums">
                     {seg.mean_abs_lateral_offset_m.toFixed(2)} m
                   </td>
-                  <td className="py-2.5 text-right">
+                  <td className="text-right">
                     <span
-                      className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.04em] ${
-                        seg.valid_segment
-                          ? "bg-[#ECFDF5] text-[#065F46]"
-                          : "bg-[#FFF1F2] text-[#9F1239]"
+                      className={`vk-chip ${
+                        seg.valid_segment ? "vk-chip-success" : "vk-chip-danger"
                       }`}
                     >
-                      {seg.valid_segment ? "VALID" : `INVALID (${seg.incident_count} inc)`}
+                      {seg.valid_segment ? "VALID" : `INVALID · ${seg.incident_count}`}
                     </span>
                   </td>
                 </tr>
@@ -133,6 +126,9 @@ export function SegmentScorecardsPanel({
           </tbody>
         </table>
       </div>
+      <p className="mt-2 text-[10px] text-[var(--text-faint)] sm:hidden">
+        Scroll horizontally to view all segment metrics.
+      </p>
     </section>
   );
 }

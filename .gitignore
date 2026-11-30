@@ -21,3 +21,8 @@ PluginStorage/
 *.Replay.Gbx
 *.Challenge.Gbx
 *.Gbx.bak
+
+# Local audit / verification artifacts
+.tmp/
+.ui-audit/
+audit-*.png

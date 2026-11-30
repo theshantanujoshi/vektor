@@ -18,13 +18,13 @@ interface TrackCorridorMapProps {
 
 const SURFACE_COLORS: Record<string, string> = {
   asphalt: "#64748b",
-  dirt: "#d97706",
-  grass: "#16a34a",
-  ice: "#0284c7",
-  plastic: "#db2777",
+  dirt: "#b45309",
+  grass: "#15803d",
+  ice: "#0369a1",
+  plastic: "#be185d",
 };
 
-const LINE_COLORS = ["#d97706", "#0d9488", "#0284c7"];
+const LINE_COLORS = ["#b45309", "#0f766e", "#0369a1"];
 
 export function TrackCorridorMap({
   track,
@@ -131,24 +131,35 @@ export function TrackCorridorMap({
     onHoverS(track.s_grid_m[bestIdx] ?? null);
   };
 
+  const startPoint = projection.toSvg(track.centerline_xz[0]);
+  const finishPoint = projection.toSvg(track.centerline_xz[track.centerline_xz.length - 1]);
+  const preFinishPoint = projection.toSvg(
+    track.centerline_xz[Math.max(0, track.centerline_xz.length - 3)],
+  );
+  const finishAngle =
+    (Math.atan2(finishPoint[1] - preFinishPoint[1], finishPoint[0] - preFinishPoint[0]) * 180) /
+    Math.PI;
+
   return (
     <section
       aria-label="2D Track Corridor and Valid Racing Lines"
       className="vk-card flex h-full flex-col p-5"
     >
-      <div>
-        <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-[#111827]">
-          Track Corridor &amp; Valid Racing Lines
-        </h2>
-        <p className="mt-0.5 font-mono text-xs tabular-nums text-[#5C6470]">
-          {track.map_or_seed} • {track.total_length_m.toFixed(0)} m • {track.valid_lines.length}{" "}
-          reference line cluster(s)
-        </p>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <span className="vk-eyebrow">Track corridor</span>
+          <h2 className="vk-card-title mt-1">Valid racing lines</h2>
+          <p className="mt-0.5 font-mono text-[10.5px] tabular-nums text-[var(--text-muted)]">
+            {track.map_or_seed} · {track.total_length_m.toFixed(0)} m ·{" "}
+            {track.valid_lines.length} reference cluster{track.valid_lines.length === 1 ? "" : "s"}
+          </p>
+        </div>
+        <span className="vk-chip vk-chip-neutral shrink-0">2D projection</span>
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[11px] font-medium text-[#4B5563]">
+      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[10px] font-medium text-[var(--text-muted)]">
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-4 rounded-sm border border-[#94A3B8] bg-[#E1E6EF]" />
+          <span className="h-2.5 w-4 rounded-[2px] border border-[#aeb7c6] bg-[#e7ebf2]" />
           Corridor
         </span>
         {track.valid_lines.map((line, i) => (
@@ -158,35 +169,39 @@ export function TrackCorridorMap({
               style={{ backgroundColor: LINE_COLORS[i % LINE_COLORS.length] }}
             />
             {line.line_id}
-            {aligned?.matched_line_id === line.line_id ? " (matched)" : ""}
+            {aligned?.matched_line_id === line.line_id ? (
+              <span className="font-sans text-[9px] font-semibold uppercase tracking-[0.05em] text-[var(--accent)]">
+                matched
+              </span>
+            ) : null}
           </span>
         ))}
         {aligned && (
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-0.5 w-4 rounded-full bg-[#4B5CE7]" />
+            <span className="h-0.5 w-4 rounded-full bg-[var(--accent)]" />
             Player
           </span>
         )}
         {onsetMarkers.length > 0 && (
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full border border-white bg-[#D97706]" />
+            <span className="h-2.5 w-2.5 rounded-full border border-white bg-[var(--warning)]" />
             Onset
           </span>
         )}
       </div>
 
-      <div className="mt-3 overflow-hidden rounded-[10px] border border-[#E6E8EE] bg-[#F8F9FB]">
+      <div className="mt-3 overflow-hidden rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-well)]">
         <svg
           viewBox={`0 0 ${width} ${height}`}
           role="img"
           aria-label="2D Track corridor and racing lines map"
           onPointerMove={handleSvgMove}
           onPointerLeave={() => onHoverS(null)}
-          className="h-64 w-full cursor-crosshair select-none xl:h-[312px]"
+          className="h-64 w-full cursor-crosshair select-none xl:h-[300px]"
         >
           <defs>
             <pattern id={gridPatternId} width="18" height="18" patternUnits="userSpaceOnUse">
-              <circle cx="1.5" cy="1.5" r="0.9" fill="#DCE1EA" />
+              <circle cx="1.5" cy="1.5" r="0.85" fill="#d7dce5" />
             </pattern>
           </defs>
 
@@ -194,9 +209,9 @@ export function TrackCorridorMap({
 
           <polygon
             points={corridorPolygon}
-            fill="#E1E6EF"
-            stroke="#94A3B8"
-            strokeWidth={1.35}
+            fill="#e7ebf2"
+            stroke="#aeb7c6"
+            strokeWidth={1.2}
             strokeLinejoin="round"
           />
 
@@ -212,12 +227,12 @@ export function TrackCorridorMap({
                 key={seg.segment_id}
                 points={toPointsAttr(pts)}
                 fill="none"
-                stroke={isSelected ? "#111827" : color}
-                strokeWidth={isSelected ? 4 : 1.75}
+                stroke={isSelected ? "var(--text-primary)" : color}
+                strokeWidth={isSelected ? 4 : 1.7}
                 strokeDasharray={seg.kind === "straight" ? "4 3" : undefined}
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                opacity={isSelected ? 0.95 : 0.45}
+                opacity={isSelected ? 0.95 : 0.48}
                 className="cursor-pointer"
                 onClick={() => onSelectSegment(seg.segment_id)}
               >
@@ -232,11 +247,11 @@ export function TrackCorridorMap({
               points={toPointsAttr(line.points_xz)}
               fill="none"
               stroke={LINE_COLORS[idx % LINE_COLORS.length]}
-              strokeWidth={aligned?.matched_line_id === line.line_id ? 2.2 : 1.4}
+              strokeWidth={aligned?.matched_line_id === line.line_id ? 2.2 : 1.3}
               strokeDasharray="6 3"
               strokeLinecap="round"
               strokeLinejoin="round"
-              opacity={0.92}
+              opacity={0.9}
             />
           ))}
 
@@ -244,8 +259,8 @@ export function TrackCorridorMap({
             <polyline
               points={toPointsAttr(aligned.player_xz)}
               fill="none"
-              stroke="#4B5CE7"
-              strokeWidth={2.5}
+              stroke="var(--accent)"
+              strokeWidth={2.4}
               strokeLinecap="round"
               strokeLinejoin="round"
             />
@@ -256,9 +271,10 @@ export function TrackCorridorMap({
               key={i}
               points={pts}
               fill="none"
-              stroke="#E11D48"
-              strokeWidth={3.5}
+              stroke="var(--danger)"
+              strokeWidth={3.2}
               strokeLinecap="round"
+              opacity={0.85}
             />
           ))}
 
@@ -267,8 +283,8 @@ export function TrackCorridorMap({
               <circle
                 cx={m.sx}
                 cy={m.sy}
-                r={5.5}
-                fill="#D97706"
+                r={5}
+                fill="var(--warning)"
                 stroke="#FFFFFF"
                 strokeWidth={2}
               />
@@ -276,14 +292,27 @@ export function TrackCorridorMap({
             </g>
           ))}
 
+          <g pointerEvents="none">
+            <circle cx={startPoint[0]} cy={startPoint[1]} r={3.5} fill="#FFFFFF" stroke="var(--text-primary)" strokeWidth={1.5} />
+            <text x={startPoint[0] + 7} y={startPoint[1] + 3} fill="var(--text-muted)" fontSize="8" fontWeight="600" letterSpacing="0.06em">
+              START
+            </text>
+            <g transform={`translate(${finishPoint[0]},${finishPoint[1]}) rotate(${finishAngle})`}>
+              <path d="M0 0 L-8 -4 L-8 4 Z" fill="var(--text-primary)" />
+            </g>
+            <text x={finishPoint[0] - 11} y={finishPoint[1] - 8} textAnchor="end" fill="var(--text-muted)" fontSize="8" fontWeight="600" letterSpacing="0.06em">
+              FINISH
+            </text>
+          </g>
+
           {hoverPoint && (
             <g pointerEvents="none">
-              <circle cx={hoverPoint[0]} cy={hoverPoint[1]} r={9} fill="#4B5CE7" fillOpacity={0.18} />
+              <circle cx={hoverPoint[0]} cy={hoverPoint[1]} r={9} fill="var(--accent)" fillOpacity={0.16} />
               <circle
                 cx={hoverPoint[0]}
                 cy={hoverPoint[1]}
                 r={4.5}
-                fill="#4B5CE7"
+                fill="var(--accent)"
                 stroke="#FFFFFF"
                 strokeWidth={2}
               />
@@ -292,25 +321,34 @@ export function TrackCorridorMap({
         </svg>
       </div>
 
-      {/* Hairline-separated footer inside card (no nested card) */}
       {aligned && (
-        <div className="mt-4 grid grid-cols-3 gap-3 border-t border-[#E6E8EE] pt-3 font-mono text-[11px] tabular-nums">
+        <div className="mt-4 grid grid-cols-3 gap-3 border-t border-[var(--border-subtle)] pt-3">
           <div>
-            <div className="font-sans text-[#5C6470]">Coverage</div>
-            <div className="mt-0.5 font-semibold text-[#111827]">
-              {(aligned.coverage_ratio * 100).toFixed(0)}% ({aligned.covered_s_max_m.toFixed(0)} m)
+            <div className="vk-stat-label">Coverage</div>
+            <div className="vk-stat-value mt-1">
+              {(aligned.coverage_ratio * 100).toFixed(0)}%{" "}
+              <span className="font-normal text-[var(--text-muted)]">
+                ({aligned.covered_s_max_m.toFixed(0)} m)
+              </span>
+            </div>
+            <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+              <div
+                className="h-full rounded-full bg-[var(--accent)]"
+                style={{ width: `${Math.min(100, aligned.coverage_ratio * 100).toFixed(1)}%` }}
+              />
             </div>
           </div>
           <div>
-            <div className="font-sans text-[#5C6470]">Matched Line</div>
-            <div className="mt-0.5 truncate font-semibold text-[#111827]">
-              {aligned.matched_line_id}
-            </div>
+            <div className="vk-stat-label">Matched line</div>
+            <div className="vk-stat-value mt-1 truncate">{aligned.matched_line_id}</div>
           </div>
           <div>
-            <div className="font-sans text-[#5C6470]">Divergences</div>
-            <div className="mt-0.5 font-semibold text-[#111827]">
-              {aligned.route_divergences.length} interval(s)
+            <div className="vk-stat-label">Divergences</div>
+            <div className="vk-stat-value mt-1">
+              {aligned.route_divergences.length}{" "}
+              <span className="font-normal text-[var(--text-muted)]">
+                interval{aligned.route_divergences.length === 1 ? "" : "s"}
+              </span>
             </div>
           </div>
         </div>

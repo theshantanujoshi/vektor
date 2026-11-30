@@ -269,9 +269,9 @@ class Win32OverlayHud:
         *,
         x: int = 36,
         y: int = 36,
-        width: int = 440,
-        height: int = 208,
-        alpha: int = 232,
+        width: int = 400,
+        height: int = 152,
+        alpha: int = 236,
     ) -> None:
         self.x = x
         self.y = y
@@ -374,12 +374,37 @@ class Win32OverlayHud:
             return r | (g << 8) | (b << 16)
 
         bg_brush = gdi32.CreateSolidBrush(rgb(15, 20, 32))
-        border_brush = gdi32.CreateSolidBrush(rgb(75, 92, 231))
-        bar_bg_brush = gdi32.CreateSolidBrush(rgb(36, 44, 62))
-        bar_fg_brush = gdi32.CreateSolidBrush(rgb(96, 165, 250))
-        font_bold = gdi32.CreateFontW(-15, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 4, 0, "Segoe UI")
-        font_mono = gdi32.CreateFontW(-14, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 4, 0, "Consolas")
+        border_brush = gdi32.CreateSolidBrush(rgb(58, 71, 116))
+        bar_bg_brush = gdi32.CreateSolidBrush(rgb(38, 48, 74))
+        bar_tick_brush = gdi32.CreateSolidBrush(rgb(100, 116, 139))
+        bar_fg_brush = gdi32.CreateSolidBrush(rgb(147, 197, 253))
+        bar_warn_brush = gdi32.CreateSolidBrush(rgb(245, 158, 11))
+        cue_rule_brush = gdi32.CreateSolidBrush(rgb(96, 165, 250))
+        pass_rule_brush = gdi32.CreateSolidBrush(rgb(52, 211, 153))
+        miss_rule_brush = gdi32.CreateSolidBrush(rgb(251, 113, 133))
+        font_mode = gdi32.CreateFontW(-13, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 4, 0, "Segoe UI")
+        font_header = gdi32.CreateFontW(-12, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 4, 0, "Segoe UI")
+        font_primary = gdi32.CreateFontW(-22, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 4, 0, "Consolas")
+        font_metric = gdi32.CreateFontW(-12, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 4, 0, "Consolas")
         font_small = gdi32.CreateFontW(-12, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 4, 0, "Segoe UI")
+        font_micro = gdi32.CreateFontW(-10, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 4, 0, "Segoe UI")
+        gdi_objects = (
+            bg_brush,
+            border_brush,
+            bar_bg_brush,
+            bar_tick_brush,
+            bar_fg_brush,
+            bar_warn_brush,
+            cue_rule_brush,
+            pass_rule_brush,
+            miss_rule_brush,
+            font_mode,
+            font_header,
+            font_primary,
+            font_metric,
+            font_small,
+            font_micro,
+        )
 
         def paint_hud(hwnd: int) -> None:
             ps = PAINTSTRUCT()
@@ -390,47 +415,171 @@ class Win32OverlayHud:
             user32.FillRect(hdc, ctypes.byref(rc), bg_brush)
             user32.FrameRect(hdc, ctypes.byref(rc), border_brush)
             gdi32.SetBkMode(hdc, 1)  # TRANSPARENT
-            initial_obj = gdi32.SelectObject(hdc, font_bold)
+            initial_obj = gdi32.SelectObject(hdc, font_header)
 
             with self._lock:
                 lines = self._lines
 
-            def draw_line(text: str, top: int, color: int, font: int) -> None:
+            def draw_text(
+                text: str,
+                left: int,
+                top: int,
+                right: int,
+                height: int,
+                color: int,
+                font: int,
+                align: int = 0,
+            ) -> None:
+                if not text:
+                    return
                 gdi32.SelectObject(hdc, font)
                 gdi32.SetTextColor(hdc, color)
-                box = wintypes.RECT(14, top, self.width - 14, top + 24)
-                user32.DrawTextW(hdc, text, -1, ctypes.byref(box), 0x00008020)
+                box = wintypes.RECT(left, top, right, top + height)
+                user32.DrawTextW(hdc, text, -1, ctypes.byref(box), 0x00008020 | align)
 
-            draw_line(lines.header, 10, rgb(249, 250, 251), font_bold)
-            draw_line(lines.metrics_line, 36, rgb(147, 197, 253), font_mono)
+            # Header: mode chip text on the left, map/line context on the right.
+            mode_text, _, header_rest = lines.header.partition("  ")
+            draw_text(mode_text, 14, 9, 150, 18, rgb(147, 197, 253), font_mode)
+            draw_text(
+                header_rest or lines.header,
+                150,
+                10,
+                self.width - 14,
+                17,
+                rgb(148, 163, 184),
+                font_header,
+                align=0x00000002,
+            )
 
-            bar_rc = wintypes.RECT(14, 64, self.width - 14, 74)
-            user32.FillRect(hdc, ctypes.byref(bar_rc), bar_bg_brush)
-            px = int(14 + (self.width - 28) * lines.line_offset_fraction)
-            marker = wintypes.RECT(max(14, px - 4), 63, min(self.width - 14, px + 4), 75)
-            user32.FillRect(hdc, ctypes.byref(marker), bar_fg_brush)
-            draw_line(lines.line_label, 78, rgb(156, 163, 175), font_small)
-
-            if lines.cue_title:
-                draw_line(lines.cue_title, 102, rgb(147, 197, 253), font_bold)
-                draw_line(lines.cue_body or "", 122, rgb(243, 244, 246), font_small)
-
-            if lines.flash_headline:
-                color = rgb(156, 163, 175)
-                if lines.flash_verdict == "PASSED":
-                    color = rgb(52, 211, 153)
-                elif lines.flash_verdict == "MISSED":
-                    color = rgb(251, 113, 133)
-                draw_line(
-                    f"[{lines.flash_verdict}] {lines.flash_headline}",
-                    144,
-                    color,
-                    font_bold,
+            # Primary metrics: pace delta dominates, speed deltas recede.
+            parts = [p for p in lines.metrics_line.split("   ") if p]
+            primary = parts[0] if parts else ""
+            secondary = parts[1] if len(parts) > 1 else ""
+            tertiary = parts[2] if len(parts) > 2 else ""
+            primary_color = rgb(226, 232, 240)
+            if primary.startswith("Pace "):
+                primary_color = (
+                    rgb(251, 113, 133) if "+" in primary else rgb(52, 211, 153)
                 )
-                draw_line(lines.flash_detail or "", 162, rgb(209, 213, 219), font_small)
+            draw_text(primary, 14, 28, self.width - 150, 28, primary_color, font_primary)
+            secondary_color = rgb(226, 232, 240)
+            if "dV " in secondary:
+                secondary_color = (
+                    rgb(52, 211, 153) if "+" in secondary else rgb(251, 113, 133)
+                )
+            draw_text(
+                secondary,
+                200,
+                30,
+                self.width - 14,
+                16,
+                secondary_color,
+                font_metric,
+                align=0x00000002,
+            )
+            draw_text(
+                tertiary,
+                200,
+                47,
+                self.width - 14,
+                14,
+                rgb(148, 163, 184),
+                font_metric,
+                align=0x00000002,
+            )
 
-            if lines.footer:
-                draw_line(lines.footer, 182, rgb(107, 114, 128), font_small)
+            # Racing-line offset rail with a center reference tick.
+            rail_top = 66
+            rail_rc = wintypes.RECT(14, rail_top, self.width - 14, rail_top + 6)
+            user32.FillRect(hdc, ctypes.byref(rail_rc), bar_bg_brush)
+            center_x = 14 + (self.width - 28) // 2
+            tick = wintypes.RECT(center_x, rail_top - 2, center_x + 1, rail_top + 8)
+            user32.FillRect(hdc, ctypes.byref(tick), bar_tick_brush)
+            px = int(14 + (self.width - 28) * lines.line_offset_fraction)
+            marker = wintypes.RECT(
+                max(14, px - 3), rail_top - 3, min(self.width - 14, px + 4), rail_top + 9
+            )
+            far_off_line = abs(lines.line_offset_fraction - 0.5) > 0.35
+            user32.FillRect(
+                hdc,
+                ctypes.byref(marker),
+                bar_warn_brush if far_off_line else bar_fg_brush,
+            )
+            draw_text(
+                lines.line_label,
+                14,
+                rail_top + 9,
+                self.width - 14,
+                14,
+                rgb(148, 163, 184),
+                font_micro,
+            )
+
+            # One message slot: transient feedback outranks the lookahead cue.
+            message_top = 96
+            if lines.flash_headline:
+                if lines.flash_verdict == "PASSED":
+                    rule_brush, headline_color = pass_rule_brush, rgb(52, 211, 153)
+                elif lines.flash_verdict == "MISSED":
+                    rule_brush, headline_color = miss_rule_brush, rgb(251, 113, 133)
+                else:
+                    rule_brush, headline_color = bar_tick_brush, rgb(226, 232, 240)
+                rule = wintypes.RECT(14, message_top, 17, message_top + 30)
+                user32.FillRect(hdc, ctypes.byref(rule), rule_brush)
+                draw_text(
+                    f"{lines.flash_verdict}  {lines.flash_headline}",
+                    24,
+                    message_top - 1,
+                    self.width - 14,
+                    17,
+                    headline_color,
+                    font_small,
+                )
+                draw_text(
+                    lines.flash_detail or "",
+                    24,
+                    message_top + 15,
+                    self.width - 14,
+                    15,
+                    rgb(203, 213, 225),
+                    font_micro,
+                )
+            elif lines.cue_title:
+                rule = wintypes.RECT(14, message_top, 17, message_top + 30)
+                user32.FillRect(hdc, ctypes.byref(rule), cue_rule_brush)
+                draw_text(
+                    lines.cue_title,
+                    24,
+                    message_top - 1,
+                    self.width - 14,
+                    15,
+                    rgb(147, 197, 253),
+                    font_micro,
+                )
+                draw_text(
+                    lines.cue_body or "",
+                    24,
+                    message_top + 12,
+                    self.width - 14,
+                    17,
+                    rgb(241, 245, 249),
+                    font_small,
+                )
+
+            footer = lines.footer
+            if "respawns" in footer or "no-mlfeed" in footer:
+                footer_color = (
+                    rgb(245, 158, 11) if "respawns" in footer else rgb(100, 116, 139)
+                )
+                draw_text(
+                    footer,
+                    14,
+                    self.height - 18,
+                    self.width - 14,
+                    13,
+                    footer_color,
+                    font_micro,
+                )
 
             if initial_obj:
                 gdi32.SelectObject(hdc, initial_obj)
@@ -514,15 +663,7 @@ class Win32OverlayHud:
             self._ready.set()
             if registered and h_inst is not None:
                 user32.UnregisterClassW(cls_name, h_inst)
-            for gdi_obj in (
-                bg_brush,
-                border_brush,
-                bar_bg_brush,
-                bar_fg_brush,
-                font_bold,
-                font_mono,
-                font_small,
-            ):
+            for gdi_obj in gdi_objects:
                 if gdi_obj:
                     gdi32.DeleteObject(gdi_obj)
             return
@@ -538,14 +679,6 @@ class Win32OverlayHud:
 
         if registered and h_inst is not None:
             user32.UnregisterClassW(cls_name, h_inst)
-        for gdi_obj in (
-            bg_brush,
-            border_brush,
-            bar_bg_brush,
-            bar_fg_brush,
-            font_bold,
-            font_mono,
-            font_small,
-        ):
+        for gdi_obj in gdi_objects:
             if gdi_obj:
                 gdi32.DeleteObject(gdi_obj)

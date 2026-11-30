@@ -23,19 +23,37 @@ interface HypothesisWorkbenchProps {
 
 const VERDICT_META: Record<
   CoachingHypothesis["status"],
-  { label: string; style: string }
+  { label: string; style: string; icon: typeof CheckCircle2 }
 > = {
-  proposed: { label: "PROPOSED", style: "border-[#D5D9E2] bg-[#F4F5F7] text-[#374151]" },
-  testing: { label: "TESTING", style: "border-[#CFD6FC] bg-[#EEF1FF] text-[#3443C4]" },
-  supported: { label: "SUPPORTED", style: "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]" },
-  refuted: { label: "REFUTED", style: "border-[#FECDD3] bg-[#FFF1F2] text-[#9F1239]" },
+  proposed: {
+    label: "Proposed",
+    style: "vk-chip-neutral",
+    icon: HelpCircle,
+  },
+  testing: {
+    label: "Testing",
+    style: "vk-chip-accent",
+    icon: FlaskConical,
+  },
+  supported: {
+    label: "SUPPORTED",
+    style: "vk-chip-success",
+    icon: CheckCircle2,
+  },
+  refuted: {
+    label: "Refuted",
+    style: "vk-chip-danger",
+    icon: XCircle,
+  },
   not_executed: {
-    label: "NOT_EXECUTED",
-    style: "border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]",
+    label: "Not executed",
+    style: "vk-chip-warning",
+    icon: HelpCircle,
   },
   inconclusive: {
-    label: "INCONCLUSIVE",
-    style: "border-[#D5D9E2] bg-[#F4F5F7] text-[#4B5563]",
+    label: "Inconclusive",
+    style: "vk-chip-neutral",
+    icon: HelpCircle,
   },
 };
 
@@ -91,54 +109,56 @@ export function HypothesisWorkbench({
   };
 
   return (
-    <section
-      aria-label="Falsifiable coaching hypothesis workbench"
-      className="vk-card p-5"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E6E8EE] pb-3.5">
-        <div>
-          <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-[#111827]">
-            Falsifiable Hypothesis &amp; Follow-up Verification
-          </h2>
-          <p className="mt-0.5 text-xs text-[#5C6470]">
-            Select subsequent runs to test compliance against empirical 95% baseline noise.
+    <section aria-label="Falsifiable coaching hypothesis workbench" className="vk-card p-5">
+      <div className="vk-card-header">
+        <div className="min-w-0">
+          <span className="vk-eyebrow">Hypothesis workbench</span>
+          <h2 className="vk-card-title mt-1">Falsifiable hypotheses</h2>
+          <p className="vk-card-subtitle">
+            Test compliance against the empirical 95% baseline noise gate. Verification is
+            deterministic; the coach only explains the outcome.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          <span className="hidden text-[9.5px] font-semibold uppercase tracking-[0.07em] text-[var(--text-faint)] sm:inline">
+            Generate practice run
+          </span>
           <button
             type="button"
             onClick={() => handleGenerateFollowup("followup_complied")}
             disabled={seedMut.isPending}
-            className="vk-btn inline-flex min-h-[32px] items-center gap-1.5 whitespace-nowrap rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 text-xs font-medium text-[#065F46] hover:bg-[#D1FAE5] disabled:opacity-50"
+            aria-label="Practice: Complied"
+            className="vk-btn vk-btn-secondary vk-btn-sm"
           >
-            <FlaskConical strokeWidth={1.75} className="h-3.5 w-3.5" aria-hidden="true" />
-            Practice: Complied
+            <span className="h-1.5 w-1.5 rounded-full bg-[var(--success)]" aria-hidden="true" />
+            Complied
           </button>
           <button
             type="button"
             onClick={() => handleGenerateFollowup("followup_not_executed")}
             disabled={seedMut.isPending}
-            className="vk-btn min-h-[32px] whitespace-nowrap rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-3 py-1 text-xs font-medium text-[#92400E] hover:bg-[#FEF3C7] disabled:opacity-50"
+            aria-label="Practice: Not Executed"
+            className="vk-btn vk-btn-secondary vk-btn-sm"
           >
-            Practice: Not Executed
+            <span className="h-1.5 w-1.5 rounded-full bg-[var(--warning)]" aria-hidden="true" />
+            Not executed
           </button>
           <button
             type="button"
             onClick={() => handleGenerateFollowup("followup_refuted_line")}
             disabled={seedMut.isPending}
-            className="vk-btn min-h-[32px] whitespace-nowrap rounded-full border border-[#FECDD3] bg-[#FFF1F2] px-3 py-1 text-xs font-medium text-[#9F1239] hover:bg-[#FFE4E6] disabled:opacity-50"
+            aria-label="Practice: Refuted Line"
+            className="vk-btn vk-btn-secondary vk-btn-sm"
           >
-            Practice: Refuted Line
+            <span className="h-1.5 w-1.5 rounded-full bg-[var(--danger)]" aria-hidden="true" />
+            Refuted line
           </button>
         </div>
       </div>
 
       {errorMsg && (
-        <div
-          role="alert"
-          className="mt-3.5 rounded-lg border border-[#FECDD3] bg-[#FFF1F2] p-3 text-xs text-[#9F1239]"
-        >
+        <div role="alert" className="vk-alert vk-alert-danger mt-3.5">
           {errorMsg}
         </div>
       )}
@@ -146,52 +166,59 @@ export function HypothesisWorkbench({
       {displayHyps.length === 0 ? (
         <div
           role="status"
-          className="mt-4 rounded-[10px] border border-dashed border-[#D5D9E2] bg-[#F8F9FB] px-4 py-7 text-center text-xs text-[#4B5563]"
+          className="mt-4 rounded-[var(--radius-control)] border border-dashed border-[var(--border-strong)] bg-[var(--bg-well)] px-4 py-8 text-center text-[11.5px] text-[var(--text-secondary)]"
         >
           No coaching hypotheses generated for this run yet.
         </div>
       ) : (
         <div className="mt-4">
-          {/* Flat follow-up selector zone separated cleanly by hairline */}
-          <div className="border-b border-[#E6E8EE] pb-4">
-            <div className="mb-2 flex items-center justify-between text-xs font-medium text-[#374151]">
-              <span>Subsequent Runs to Test ({selectedFollowups.length} selected)</span>
+          <div className="vk-inset-flat px-3 py-3">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[10.5px] font-medium text-[var(--text-muted)]">
+              <span>
+                Subsequent runs to test{" "}
+                <span className="font-mono text-[var(--text-primary)]">
+                  ({selectedFollowups.length} selected)
+                </span>
+              </span>
               {selectedFollowups.length > 0 && (
                 <button
                   type="button"
                   onClick={() => setSelectedFollowups([])}
-                  className="text-[11px] font-medium text-[#4B5CE7] hover:underline"
+                  className="text-[10.5px] font-medium text-[var(--accent)] hover:underline"
                 >
                   Clear selection
                 </button>
               )}
             </div>
             {comparablePlayerRuns.length === 0 ? (
-              <p className="text-xs text-[#5C6470]">
+              <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
                 Seed a practice scenario above or upload a follow-up run with matching
                 comparability context.
               </p>
             ) : (
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-1.5">
                 {comparablePlayerRuns.map((r) => {
                   const checked = selectedFollowups.includes(r.run_id);
                   return (
                     <label
                       key={r.run_id}
-                      className={`vk-btn inline-flex min-h-[32px] cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1 font-mono text-[11px] font-medium ${
+                      className={`inline-flex min-h-[30px] max-w-full cursor-pointer items-center gap-2 rounded-[var(--radius-control)] border px-2.5 py-1 font-mono text-[10.5px] font-medium transition-colors ${
                         checked
-                          ? "border-[#4B5CE7] bg-[#EEF1FF] text-[#1E3A8A]"
-                          : "border-[#D5D9E2] bg-white text-[#374151] hover:border-[#9CA3AF]"
+                          ? "border-[var(--accent-border)] bg-[var(--accent-tint)] text-[var(--accent-active)]"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]"
                       }`}
                     >
                       <input
                         type="checkbox"
                         checked={checked}
                         onChange={() => toggleRunId(r.run_id)}
-                        className="h-3.5 w-3.5 rounded border-[#D1D5DB] text-[#4B5CE7]"
+                        className="vk-checkbox"
                       />
-                      <span>
-                        {r.run_id} ({(r.total_time_ms / 1000).toFixed(3)}s)
+                      <span className="truncate">
+                        {r.run_id}{" "}
+                        <span className="font-normal opacity-70">
+                          ({(r.total_time_ms / 1000).toFixed(3)}s)
+                        </span>
                       </span>
                     </label>
                   );
@@ -200,10 +227,10 @@ export function HypothesisWorkbench({
             )}
           </div>
 
-          {/* Flat hairline-divided hypothesis entries (zero nested cards) */}
-          <div className="divide-y divide-[#E6E8EE]">
+          <div className="divide-y divide-[var(--border-subtle)]">
             {displayHyps.map((hyp) => {
               const vm = VERDICT_META[hyp.status];
+              const VerdictIcon = vm.icon;
               const ev = hyp.evaluation_summary;
               const hasVerdict = typeof ev.observed_effect_ms === "number";
               const exitPreserved =
@@ -218,24 +245,15 @@ export function HypothesisWorkbench({
                 <article key={hyp.hypothesis_id} className="py-5 first:pt-4 last:pb-1">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs font-semibold text-[#4B5CE7]">
+                      <span className="font-mono text-[11.5px] font-semibold text-[var(--accent)]">
                         {hyp.segment_id}
                       </span>
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-[0.04em] ${vm.style}`}
-                      >
-                        {hyp.status === "supported" ? (
-                          <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-                        ) : hyp.status === "refuted" ? (
-                          <XCircle className="h-3 w-3" aria-hidden="true" />
-                        ) : (
-                          <HelpCircle className="h-3 w-3" aria-hidden="true" />
-                        )}
+                      <span className={`vk-chip ${vm.style}`}>
+                        <VerdictIcon className="h-3 w-3" aria-hidden="true" />
                         {vm.label}
                       </span>
-                      <span className="font-mono text-[11px] tabular-nums text-[#5C6470]">
-                        est. {hyp.expected_gain_ms_low.toFixed(0)}–{hyp.expected_gain_ms_high.toFixed(0)}{" "}
-                        ms
+                      <span className="font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+                        est. {hyp.expected_gain_ms_low.toFixed(0)}–{hyp.expected_gain_ms_high.toFixed(0)} ms
                       </span>
                     </div>
 
@@ -245,58 +263,58 @@ export function HypothesisWorkbench({
                           type="button"
                           disabled={narratingHypothesisId === hyp.hypothesis_id}
                           onClick={() => onNarrateHypothesis(hyp.hypothesis_id, false)}
-                          className="vk-btn inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-full border border-[#CFD6FC] bg-[#EEF1FF] px-3 py-1.5 text-xs font-medium text-[#3443C4] hover:bg-[#E0E7FF] disabled:opacity-50"
+                          className="vk-btn vk-btn-accent vk-btn-sm"
                         >
-                          <Sparkles strokeWidth={1.75} className="h-3.5 w-3.5" aria-hidden="true" />
+                          <Sparkles strokeWidth={1.8} className="h-3.5 w-3.5" aria-hidden="true" />
                           {narratingHypothesisId === hyp.hypothesis_id
                             ? "Queueing…"
                             : hasVerdict
-                              ? "Explain Outcome"
-                              : "Explain Hypothesis"}
+                              ? "Explain outcome"
+                              : "Explain hypothesis"}
                         </button>
                       )}
                       <button
                         type="button"
                         disabled={selectedFollowups.length === 0 || verifyMut.isPending}
                         onClick={() => handleVerify(hyp.hypothesis_id)}
-                        className="vk-btn inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-full bg-[#111827] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#1F2937] disabled:cursor-not-allowed disabled:opacity-40"
+                        className="vk-btn vk-btn-primary vk-btn-sm"
                       >
-                        <PlayCircle strokeWidth={1.75} className="h-3.5 w-3.5" aria-hidden="true" />
-                        {verifyMut.isPending ? "Verifying…" : "Verify Hypothesis"}
+                        <PlayCircle strokeWidth={1.8} className="h-3.5 w-3.5" aria-hidden="true" />
+                        {verifyMut.isPending ? "Verifying…" : "Verify hypothesis"}
                       </button>
                     </div>
                   </div>
 
-                  <p className="vk-prose mt-2.5 max-w-[68ch] text-[13px] font-medium text-[#111827]">
+                  <p className="vk-prose mt-2.5 max-w-[70ch] text-[12.5px] font-medium leading-relaxed text-[var(--text-primary)]">
                     {hyp.statement}
                   </p>
-                  <p className="vk-prose mt-1 max-w-[68ch] text-xs text-[#4B5563]">
-                    <strong className="font-semibold text-[#111827]">Drill:</strong>{" "}
+                  <p className="vk-prose mt-1 max-w-[70ch] text-[11.5px] leading-relaxed text-[var(--text-secondary)]">
+                    <strong className="font-semibold text-[var(--text-primary)]">Drill:</strong>{" "}
                     {hyp.recommended_drill}
                   </p>
 
-                  <div className="mt-3 overflow-x-auto">
-                    <table className="w-full border-collapse text-left font-mono text-[11px] text-[#374151]">
+                  <div className="vk-scroll-x mt-3">
+                    <table className="vk-table min-w-[520px]">
                       <thead>
-                        <tr className="border-b border-[#E6E8EE] text-[#5C6470]">
-                          <th className="py-1.5 pr-4 font-semibold">Metric</th>
-                          <th className="py-1.5 pr-4 font-semibold">Predicate</th>
-                          <th className="py-1.5 pr-4 font-semibold">Target</th>
-                          <th className="py-1.5 font-semibold">Baseline</th>
+                        <tr>
+                          <th>Metric</th>
+                          <th>Predicate</th>
+                          <th>Target</th>
+                          <th>Baseline</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#F1F3F6]">
+                      <tbody>
                         {hyp.target_predicates.map((p) => (
                           <tr key={p.metric_key}>
-                            <td className="py-1.5 pr-4 font-semibold text-[#4B5CE7]">
+                            <td className="font-mono font-semibold text-[var(--accent)]">
                               {p.metric_key}
                             </td>
-                            <td className="py-1.5 pr-4">{p.operator}</td>
-                            <td className="py-1.5 pr-4 tabular-nums">
+                            <td>{p.operator}</td>
+                            <td className="font-mono tabular-nums">
                               {p.target_low}
                               {p.target_high !== null ? `..${p.target_high}` : ""} {p.unit}
                             </td>
-                            <td className="py-1.5 tabular-nums">
+                            <td className="font-mono tabular-nums">
                               {p.baseline_value} {p.unit}
                             </td>
                           </tr>
@@ -306,77 +324,86 @@ export function HypothesisWorkbench({
                   </div>
 
                   {hasVerdict && (
-                    <div className="mt-3.5 rounded-[10px] bg-[#F8F9FB] p-3.5">
+                    <div className="vk-inset-flat mt-3.5 p-3.5">
                       <div className="mb-3">
-                        <div className="mb-1.5 flex items-center justify-between text-[11px] font-medium text-[#4B5563]">
-                          <span>Observed Gain vs Empirical 95% Threshold</span>
-                          <span className="font-mono tabular-nums text-[#111827]">
+                        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[10.5px] font-medium text-[var(--text-muted)]">
+                          <span>Observed gain vs empirical 95% threshold</span>
+                          <span className="font-mono tabular-nums text-[var(--text-primary)]">
                             {observedMs.toFixed(1)} ms / {thresholdMs.toFixed(2)} ms min
                           </span>
                         </div>
-                        <div className="relative h-2 w-full overflow-hidden rounded-full bg-[#ECEEF2]">
+                        <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
                           <div
                             className={`h-full rounded-full ${
-                              observedMs >= thresholdMs ? "bg-[#16A34A]" : "bg-[#E11D48]"
+                              observedMs >= thresholdMs
+                                ? "bg-[var(--success)]"
+                                : "bg-[var(--danger)]"
                             }`}
                             style={{ width: `${observedPct.toFixed(1)}%` }}
                           />
                           <div
                             aria-hidden="true"
-                            className="absolute inset-y-0 w-0.5 bg-[#111827]"
+                            className="absolute inset-y-0 w-0.5 bg-[var(--text-primary)]"
                             style={{ left: `${thresholdPct.toFixed(1)}%` }}
                           />
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-3 font-mono text-[11px] sm:grid-cols-3">
+                      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
                         <div>
-                          <div className="font-sans text-[#5C6470]">Adhered Runs</div>
-                          <div className="mt-0.5 text-sm font-semibold tabular-nums text-[#111827]">
+                          <dt className="vk-stat-label">Adhered runs</dt>
+                          <dd className="vk-stat-value mt-0.5">
                             {String(ev.adhered_runs)} / {String(ev.followup_valid_runs)}
-                          </div>
+                          </dd>
                         </div>
                         <div>
-                          <div className="font-sans text-[#5C6470]">Observed Gain</div>
-                          <div
-                            className={`mt-0.5 text-sm font-semibold tabular-nums ${
-                              observedMs > 0 ? "text-[#15803D]" : "text-[#BE123C]"
+                          <dt className="vk-stat-label">Observed gain</dt>
+                          <dd
+                            className={`vk-stat-value mt-0.5 ${
+                              observedMs > 0
+                                ? "text-[var(--perf-positive)]"
+                                : "text-[var(--perf-negative)]"
                             }`}
                           >
                             {observedMs.toFixed(1)} ms
-                          </div>
+                          </dd>
                         </div>
                         <div>
-                          <div className="font-sans text-[#5C6470]">Required Threshold</div>
-                          <div className="mt-0.5 text-sm font-semibold tabular-nums text-[#111827]">
-                            {thresholdMs.toFixed(2)} ms
-                          </div>
+                          <dt className="vk-stat-label">Required threshold</dt>
+                          <dd className="vk-stat-value mt-0.5">{thresholdMs.toFixed(2)} ms</dd>
                         </div>
                         <div>
-                          <div className="font-sans text-[#5C6470]">Baseline Noise (95%)</div>
-                          <div className="mt-0.5 text-[#374151]">
-                            {Number(ev.baseline_noise_95_ms).toFixed(2)} ms ({String(ev.noise_source)})
-                          </div>
+                          <dt className="vk-stat-label">Baseline noise (95%)</dt>
+                          <dd className="vk-stat-value mt-0.5 font-normal">
+                            {Number(ev.baseline_noise_95_ms).toFixed(2)} ms{" "}
+                            <span className="text-[var(--text-muted)]">
+                              ({String(ev.noise_source)})
+                            </span>
+                          </dd>
                         </div>
                         <div>
-                          <div className="font-sans text-[#5C6470]">Min Practical Effect</div>
-                          <div className="mt-0.5 tabular-nums text-[#374151]">
+                          <dt className="vk-stat-label">Min practical effect</dt>
+                          <dd className="vk-stat-value mt-0.5 font-normal">
                             {Number(ev.minimum_practical_effect_ms).toFixed(1)} ms
-                          </div>
+                          </dd>
                         </div>
                         <div>
-                          <div className="font-sans text-[#5C6470]">Exit Speed Preserved</div>
-                          <div
-                            className={`mt-0.5 font-semibold ${
-                              exitPreserved ? "text-[#15803D]" : "text-[#BE123C]"
+                          <dt className="vk-stat-label">Exit speed preserved</dt>
+                          <dd
+                            className={`vk-stat-value mt-0.5 ${
+                              exitPreserved
+                                ? "text-[var(--perf-positive)]"
+                                : "text-[var(--perf-negative)]"
                             }`}
                           >
-                            {exitPreserved ? "YES" : "NO"} (
-                            {Number(ev.adhered_exit_speed_kmh ?? 0).toFixed(1)} vs{" "}
-                            {Number(ev.baseline_exit_speed_kmh ?? 0).toFixed(1)} km/h)
-                          </div>
+                            {exitPreserved ? "YES" : "NO"}{" "}
+                            <span className="font-normal text-[var(--text-muted)]">
+                              ({Number(ev.adhered_exit_speed_kmh ?? 0).toFixed(1)} vs{" "}
+                              {Number(ev.baseline_exit_speed_kmh ?? 0).toFixed(1)} km/h)
+                            </span>
+                          </dd>
                         </div>
-                      </div>
+                      </dl>
                     </div>
                   )}
 
