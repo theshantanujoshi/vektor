@@ -17,6 +17,8 @@ from watchdog.events import FileSystemEvent, FileSystemEventHandler
 from watchdog.observers import Observer
 
 from vektor.pipeline import analyze_run_against_references, ingest_run
+from vektor.practice.fingerprint import DeletedRunTombstoneError
+from vektor.practice.tombstones import RunPendingDeletionError, list_pending_delete_run_ids
 from vektor.storage.store import LocalRunStore
 from vektor.watcher.db import (
     AnalysisStatus,
@@ -686,6 +688,20 @@ class TelemetryWatcherService:
                 last_error=str(exc),
             )
             return "pending"
+        except DeletedRunTombstoneError:
+            self.watcher_store.upsert_receipt(
+                key,
+                source_id=src.source_id,
+                status="ignored",
+                file_size=probe.file_size,
+                mtime_ns=probe.mtime_ns,
+                content_sha256=probe.content_sha256,
+                run_id=resolved_run_id or probe.candidate_run_id,
+                is_reference=probe.is_reference,
+                attempt_count=attempt,
+                last_error="deleted_by_operator",
+            )
+            return "ignored"
         except Exception as exc:
             self.watcher_store.upsert_receipt(
                 key,
@@ -702,13 +718,18 @@ class TelemetryWatcherService:
         analysis_status: AnalysisStatus = "not_requested"
         analysis_error: str | None = None
         if src.auto_analyze and not saved.context.is_reference:
-            refs = self.run_store.list_runs(
-                comparability_key=saved.context.comparability_key(), is_reference=True
-            )
-            if not refs:
-                analysis_status = "skipped_no_refs"
-            else:
-                try:
+            try:
+                deleting_ids = list_pending_delete_run_ids(self.run_store.base_dir)
+                refs = [
+                    r
+                    for r in self.run_store.list_runs(
+                        comparability_key=saved.context.comparability_key(), is_reference=True
+                    )
+                    if r.run_id not in deleting_ids
+                ]
+                if not refs:
+                    analysis_status = "skipped_no_refs"
+                else:
                     self._run_with_sqlite_retry(
                         lambda: analyze_run_against_references(
                             self.run_store,
@@ -716,10 +737,19 @@ class TelemetryWatcherService:
                         )
                     )
                     analysis_status = "analyzed"
-                except Exception as exc:
-                    # Keep saved run intact; store analysis error in operational receipt only.
+            except RunPendingDeletionError as exc:
+                analysis_status = "skipped_no_refs"
+                analysis_error = f"Auto-analyze skipped during pending deletion: {exc}"
+            except ValueError as exc:
+                if "No comparable reference runs found" in str(exc):
+                    analysis_status = "skipped_no_refs"
+                else:
                     analysis_status = "failed"
                     analysis_error = f"Auto-analyze failed: {exc}"
+            except Exception as exc:
+                # Keep saved run intact; store analysis error in operational receipt only.
+                analysis_status = "failed"
+                analysis_error = f"Auto-analyze failed: {exc}"
 
         self.watcher_store.upsert_receipt(
             key,
