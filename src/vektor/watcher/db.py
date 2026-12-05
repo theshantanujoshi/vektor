@@ -6,7 +6,7 @@ import hashlib
 import json
 import sqlite3
 import time
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -643,20 +643,122 @@ class WatcherStore:
             counts[str(r["status"])] = int(r["cnt"])
         return counts
 
+    def mark_receipt_ignored_by_run_id(
+        self, run_id: str, *, last_error: str = "deleted_by_operator"
+    ) -> list[str]:
+        """Mark all watcher receipts belonging to run_id as ignored due to deletion."""
+        now = utc_now_iso()
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT source_path FROM ingest_receipts WHERE run_id = ?",
+                (run_id,),
+            ).fetchall()
+            paths = [str(r["source_path"]) for r in rows]
+            if paths:
+                conn.execute(
+                    """
+                    UPDATE ingest_receipts
+                    SET status = 'ignored', last_error = ?, updated_at = ?
+                    WHERE run_id = ?
+                    """,
+                    (last_error, now, run_id),
+                )
+                if conn.total_changes > 0:
+                    self._bump_revision(conn)
+        return paths
+
+    def restore_deleted_receipts_by_run_id(self, run_id: str) -> list[str]:
+        """Restore operator-deleted ignored receipts back to ingested during cancel rollback."""
+        now = utc_now_iso()
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT source_path FROM ingest_receipts
+                WHERE run_id = ?
+                  AND status = 'ignored'
+                  AND COALESCE(last_error, '') = 'deleted_by_operator'
+                """,
+                (run_id,),
+            ).fetchall()
+            paths = [str(r["source_path"]) for r in rows]
+            if paths:
+                conn.execute(
+                    """
+                    UPDATE ingest_receipts
+                    SET status = 'ingested', last_error = NULL, updated_at = ?
+                    WHERE run_id = ?
+                      AND status = 'ignored'
+                      AND COALESCE(last_error, '') = 'deleted_by_operator'
+                    """,
+                    (now, run_id),
+                )
+                if conn.total_changes > 0:
+                    self._bump_revision(conn)
+        return paths
+
+    def reset_deleted_receipts_by_run_ids(self, run_ids: Iterable[str]) -> list[str]:
+        """Requeue present deleted receipts back to pending_settle when explicitly requested."""
+        clean_ids = [str(rid) for rid in dict.fromkeys(run_ids) if rid]
+        if not clean_ids:
+            return []
+        now = utc_now_iso()
+        placeholders = ",".join("?" for _ in clean_ids)
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT source_path FROM ingest_receipts
+                WHERE run_id IN ({placeholders})
+                  AND status = 'ignored'
+                  AND COALESCE(last_error, '') = 'deleted_by_operator'
+                  AND source_missing = 0
+                """,
+                clean_ids,
+            ).fetchall()
+            paths = [str(r["source_path"]) for r in rows]
+            if paths:
+                path_holders = ",".join("?" for _ in paths)
+                conn.execute(
+                    f"""
+                    UPDATE ingest_receipts SET
+                        status = 'pending_settle',
+                        file_size = NULL,
+                        mtime_ns = NULL,
+                        attempt_count = 0,
+                        next_retry_at = 0.0,
+                        last_error = NULL,
+                        updated_at = ?
+                    WHERE source_path IN ({path_holders})
+                    """,
+                    [now, *paths],
+                )
+                self._bump_revision(conn)
+        return paths
+
     def reset_receipts_for_retry(self, source_paths: list[str] | None = None) -> list[str]:
         now = utc_now_iso()
         with self._connect() as conn:
-            if source_paths:
+            if source_paths is not None:
+                if not source_paths:
+                    return []
                 norm_keys = [normalize_path_str(p) for p in source_paths]
                 placeholders = ",".join("?" for _ in norm_keys)
                 sql = (
                     "SELECT source_path FROM ingest_receipts "
-                    f"WHERE source_path IN ({placeholders})"
+                    f"WHERE source_path IN ({placeholders}) "
+                    "AND NOT ("
+                    "    status = 'ignored' AND COALESCE(last_error, '') = 'deleted_by_operator'"
+                    ")"
                 )
                 rows = conn.execute(sql, norm_keys).fetchall()
             else:
                 rows = conn.execute(
-                    "SELECT source_path FROM ingest_receipts WHERE status IN ('failed', 'ignored')"
+                    """
+                    SELECT source_path FROM ingest_receipts
+                    WHERE status IN ('failed', 'ignored')
+                      AND NOT (
+                          status = 'ignored' AND COALESCE(last_error, '') = 'deleted_by_operator'
+                      )
+                    """
                 ).fetchall()
             targets = [str(r["source_path"]) for r in rows]
             if targets:
