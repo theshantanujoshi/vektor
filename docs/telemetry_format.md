@@ -1,12 +1,17 @@
 # Telemetry & Overlay Brief Formats
 
-## 1. Openplanet 60 Hz Capture JSONL (`main.as` → `ingest.py`)
+> For canonical 5-layer domain schemas (`RawObservation` -> `PerformanceAttribution`), TMDojo/TMTAS imports, and non-ML `PublicSourcePolicy` rules, see [Run Ingestion & Canonical Data Model](technical/ingestion-and-schema.md).
+
+## 1. Openplanet 60 Hz Capture JSONL (`main.as` / `datasender.py` → `ingest.py`)
 
 Each captured run is written to:
 
 ```text
 %USERPROFILE%\OpenplanetNext\PluginStorage\vektor\runs\<map_uid>\<run_id>.jsonl
 ```
+
+- Native Openplanet plugin ([`main.as`](../plugins/openplanet_vektor/main.as)) writes `op_<map_uid>_...jsonl` captures.
+- Starter-Access `Data Sender` bridge (`vektor overlay live`) writes via `.jsonl.part` -> atomic rename to `ds_<map_uid>_<epoch>_<ms>.jsonl` (in `%USERPROFILE%\OpenplanetNext\PluginStorage\vektor\runs\<map_uid>\` by default, or under `--capture-dir`).
 
 ### Line 1: Metadata Header
 
@@ -52,10 +57,18 @@ Files must end cleanly with a newline (`\n`) and contain at least `2` valid obse
 
 ## 2. M2-C Compiled Overlay Brief (`GET /api/overlay/brief`)
 
-Compiled read-only by `src/vektor/overlay/compiler.py` (`OverlayBrief`):
+Compiled read-only by [`compile_overlay_brief`](../src/vektor/overlay/compiler.py) (`OverlayBrief`):
 
 - **Isolation:** Always scoped to `(map_uid, ruleset)` (`standard_no_tas` by default) so `tas` and `standard_no_tas` contexts never mix.
 - **`track_points`:** Resampled 3D track corridor spine (`s_m`, `x`, `y`, `z`, `nx`, `nz`, `corridor_half_width_m`, `ref_t_ms`, `ref_speed_kmh`, `ref_lateral_offset_m`).
 - **`segments`:** Segment boundaries (`segment_id`, `s_start_m`, `s_end_m`, `ref_elapsed_ms`, `dominant_surface`).
 - **`cues` (max `3`):** Prioritized active coaching cues (`cue_start_m = max(0, min(onset_s_m, s_start_m) - lookahead_m)`, `short_drill`, and full multi-predicate `predicates` array carrying `live_supported`).
 - **Cached offline copy:** Openplanet stores the last HTTP `200` response at `PluginStorage\vektor\briefs\<map_uid>.json`.
+
+## 3. Additional Supported Input Formats
+
+`load_telemetry_file()` in [`ingest.py`](../src/vektor/adapters/trackmania/ingest.py) also accepts:
+
+- **Openplanet JSON** (`.json` / `.jsonl` / `.ndjson`)
+- **TMDojo exports** (`load_tmdojo_telemetry()` supporting `.csv` and `.json`)
+- **TMTAS Exchange exports** (ingested with `ruleset="tas"` isolation and `PublicSourcePolicy`)
