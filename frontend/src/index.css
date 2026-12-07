@@ -724,13 +724,9 @@ select:focus-visible,
 .first-lap h2 { margin: 14px 0 6px; font: 600 38px/1.1 var(--timing-face); }
 .first-lap p { margin: 0 0 16px; color: var(--text-secondary); }
 .sample-actions { justify-content: flex-start; margin-top: 12px; }
-.comparison-sheet { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); background: white; border-block: 1px solid var(--border-strong); }
+.comparison-sheet { display: grid; grid-template-columns: minmax(0, 1fr); background: white; border-block: 1px solid var(--border-strong); }
 .comparison-sheet > div > section { border: 0; border-radius: 0; box-shadow: none; }
-.comparison-sheet > div + div { border-left: 1px solid var(--border-subtle); }
-@media (max-width: 1199px) {
-  .comparison-sheet { grid-template-columns: minmax(0,1fr); }
-  .comparison-sheet > div + div { border-left: 0; border-top: 1px solid var(--border-subtle); }
-}
+.comparison-sheet > div + div { border-top: 1px solid var(--border-subtle); }
 @media (max-width: 639px) {
   .result-strip { gap: 12px; padding-block: 15px; }
   .result-context { flex-basis: 130px; }

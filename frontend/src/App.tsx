@@ -591,18 +591,6 @@ export function App() {
               {projection.track && showTelemetry && (
                 <div className="comparison-sheet">
                   <div className="min-w-0">
-                    {projection.aligned && (
-                      <SpatialTelemetryCharts
-                        aligned={projection.aligned}
-                        segments={projection.track.segments}
-                        hoveredS={hoveredS}
-                        onHoverS={setHoveredS}
-                        selectedSegmentId={selectedSegmentId}
-                        onSelectSegment={toggleSegment}
-                      />
-                    )}
-                  </div>
-                  <div className="min-w-0">
                     <TrackCorridorMap
                       track={projection.track}
                       aligned={projection.aligned}
@@ -613,6 +601,18 @@ export function App() {
                       onSelectSegment={toggleSegment}
                     />
                   </div>
+                  {projection.aligned && (
+                    <div className="min-w-0">
+                      <SpatialTelemetryCharts
+                        aligned={projection.aligned}
+                        segments={projection.track.segments}
+                        hoveredS={hoveredS}
+                        onHoverS={setHoveredS}
+                        selectedSegmentId={selectedSegmentId}
+                        onSelectSegment={toggleSegment}
+                      />
+                    </div>
+                  )}
                 </div>
               )}
 

@@ -400,6 +400,9 @@ describe("App full 7-step UI loop", () => {
     await waitFor(() =>
       expect(screen.getByRole("img", { name: /2D Track corridor/i })).toBeInTheDocument(),
     );
+    const map = screen.getByRole("region", { name: "2D Track Corridor and Valid Racing Lines" });
+    const telemetry = screen.getByRole("region", { name: "Synchronized Spatial Telemetry" });
+    expect(map.compareDocumentPosition(telemetry) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Segment times" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /Analyze Against References/i }));
