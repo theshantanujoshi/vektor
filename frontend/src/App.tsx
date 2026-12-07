@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -41,6 +41,7 @@ import { useSyncedProgress } from "./hooks/useSyncedProgress";
 import type { RunSummaryDTO } from "./types/vektor";
 
 const PracticeWorkspace = lazy(() => import("./components/PracticeWorkspace"));
+const DESKTOP_NAVIGATION = "(min-width: 1024px)";
 
 const SECTION_LABELS: Record<DashboardSection, string> = {
   overview: "Overview",
@@ -53,6 +54,7 @@ const SECTION_LABELS: Record<DashboardSection, string> = {
 
 export function App() {
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const navOpenerRef = useRef<HTMLElement | null>(null);
   const queryClient = useQueryClient();
   const lastWatcherRevRef = useRef<number | null>(null);
   const lastIngestedRef = useRef<number | null>(null);
@@ -115,13 +117,37 @@ export function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        searchInputRef.current?.focus();
+        if (mobileNavOpen) {
+          navOpenerRef.current = searchInputRef.current;
+          setMobileNavOpen(false);
+        } else {
+          searchInputRef.current?.focus();
+        }
       } else if (e.key === "Escape" && mobileNavOpen) {
         setMobileNavOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mobileNavOpen]);
+
+  useLayoutEffect(() => {
+    if (mobileNavOpen || !navOpenerRef.current) return;
+    const opener = navOpenerRef.current;
+    navOpenerRef.current = null;
+    const target = window.matchMedia(DESKTOP_NAVIGATION).matches ? searchInputRef.current : opener;
+    target?.focus();
+  }, [mobileNavOpen]);
+
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const desktop = window.matchMedia(DESKTOP_NAVIGATION);
+    const closeOnDesktop = () => {
+      if (desktop.matches) setMobileNavOpen(false);
+    };
+    closeOnDesktop();
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => desktop.removeEventListener("change", closeOnDesktop);
   }, [mobileNavOpen]);
 
   useEffect(() => {
@@ -247,13 +273,19 @@ export function App() {
         dataDir={healthQ.data?.data_dir}
       />
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div inert={mobileNavOpen} className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 sm:px-6 lg:px-8">
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <button
               type="button"
-              onClick={() => setMobileNavOpen(true)}
+              onClick={(event) => {
+                navOpenerRef.current = event.currentTarget;
+                setMobileNavOpen(true);
+              }}
               aria-label="Open navigation menu"
+              aria-expanded={mobileNavOpen}
+              aria-controls="run-library"
+              aria-haspopup="dialog"
               className="vk-icon-btn h-8 w-8 shrink-0 lg:hidden"
             >
               <Menu className="h-4 w-4" aria-hidden="true" />
@@ -275,7 +307,8 @@ export function App() {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key === "Enter" && window.matchMedia("(max-width: 1023px)").matches) {
+                  if (event.key === "Enter" && !window.matchMedia(DESKTOP_NAVIGATION).matches) {
+                    navOpenerRef.current = event.currentTarget;
                     setMobileNavOpen(true);
                   }
                 }}

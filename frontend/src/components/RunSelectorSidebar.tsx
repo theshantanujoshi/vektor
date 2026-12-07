@@ -11,6 +11,7 @@ import {
   Trophy,
   X,
 } from "lucide-react";
+import { useLayoutEffect, useRef } from "react";
 import type { ComparabilityGroupDTO, RunSummaryDTO } from "../types/vektor";
 
 export type DashboardSection =
@@ -67,6 +68,11 @@ export function RunSelectorSidebar({
   onCloseMobile,
   dataDir,
 }: RunSelectorSidebarProps) {
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (mobileOpen) closeRef.current?.focus();
+  }, [mobileOpen]);
+
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filtered = runs.filter((r) => {
     if (selectedCompKey && r.comparability_key !== selectedCompKey) return false;
@@ -111,7 +117,25 @@ export function RunSelectorSidebar({
 
   return (
     <aside
+      id="run-library"
+      role={mobileOpen ? "dialog" : undefined}
+      aria-modal={mobileOpen || undefined}
       aria-label="Local run repository and workspace navigation"
+      onKeyDown={(event) => {
+        if (!mobileOpen || event.key !== "Tab") return;
+        const controls = event.currentTarget.querySelectorAll<HTMLElement>(
+          "button:not(:disabled), select:not(:disabled)",
+        );
+        const first = controls[0];
+        const last = controls[controls.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last?.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first?.focus();
+        }
+      }}
       className={`${
         mobileOpen
           ? "fixed inset-y-0 left-0 z-40 flex w-[280px] shadow-[var(--shadow-popover)]"
@@ -125,6 +149,7 @@ export function RunSelectorSidebar({
         </div>
         {onCloseMobile && (
           <button
+            ref={closeRef}
             type="button"
             onClick={onCloseMobile}
             aria-label="Close navigation menu"

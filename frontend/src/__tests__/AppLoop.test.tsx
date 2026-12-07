@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
@@ -32,6 +32,40 @@ function makeRun(id: string, isRef: boolean, totalMs: number): RunSummaryDTO {
 describe("App full 7-step UI loop", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps keyboard focus in the mobile navigation and restores it on Escape", async () => {
+    vi.stubGlobal("matchMedia", () => ({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      if (input === "/api/runs") {
+        return new Response(JSON.stringify({ runs: [], comparability_groups: [] }));
+      }
+      return new Response(null, { status: 503 });
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const user = userEvent.setup();
+    render(<QueryClientProvider client={client}><App /></QueryClientProvider>);
+    await screen.findByRole("button", { name: "Try sample runs" });
+
+    const opener = screen.getByRole("button", { name: "Open navigation menu" });
+    opener.focus();
+    await user.keyboard("{Enter}");
+    const dialog = screen.getByRole("dialog");
+    const close = within(dialog).getByRole("button", { name: "Close navigation menu" });
+    expect(close).toHaveFocus();
+
+    await user.tab({ shift: true });
+    expect(within(dialog).getByLabelText("Map and ruleset")).toHaveFocus();
+    await user.tab();
+    expect(close).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(opener).toHaveFocus();
   });
 
   it("seeds runs, analyzes, renders corridor + charts, and verifies follow-up runs", async () => {
