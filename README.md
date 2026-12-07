@@ -1,77 +1,41 @@
-# vektor
+# Vektor
 
-Local-first, privacy-preserving 5-layer gameplay performance attribution and falsifiable coaching engine.
+Vektor is a local Trackmania (2020) workstation for reviewing laps and testing changes to your driving. It aligns a player lap with comparable reference runs, estimates where a time loss began, and suggests a drill for the affected segment. On later attempts it checks whether you executed the drill and whether the gain exceeded your baseline variation. You can capture and review laps without a reference. A reference is needed for comparative analysis.
 
-Vektor converts raw telemetry into bounded causal explanations (`PerformanceAttribution`) and empirical behavioral experiments (`CoachingHypothesis`) evaluated strictly deterministically against baseline empirical noise—before optional local-only LLM phrasing is layered on top.
+## Try it with sample laps
 
-> **Release history and workspace status**
-> - **M1–M3 (`m3-complete`):** **Implemented**, **Verified**, **Accepted** (5-layer analytical engine, Trackmania 2020 adapters, SQLite+NPZ storage, FastAPI + React UI, folder watcher, Openplanet / `Data Sender` HUD overlay, loopback LLM narrator).
-> - **M4 Slice 1 (Practice Lifecycle Foundation):** **Implemented**, **Verified**, **Accepted** (`41ec08b` — canonical telemetry fingerprinting, fail-closed deletion tombstones, OS-backed lifecycle locks, cascade/snapshot ownership rules, terminal-verdict guards, watcher `deleted_by_operator` retry exclusion).
-> - **M4:** Practice sessions, cohorts, staged deletion, pin recovery, HTTP and CLI workflows, and the Practice workstation are implemented in this workspace. **Offline and isolated live acceptance passed.** [Runtime acceptance](docs/M4_RUNTIME_ACCEPTANCE.md)
-
----
-
-## Key Capabilities & Explicit Limitations
-
-### What Is Implemented & Verified Today
-- **Deterministic 5-Layer Analytical Engine (M1):** Spatial alignment separating physical `TrackGeometry` corridors from multiple valid `ReferenceLine` paths (`spatial.py`), deficit/onset/carryover detectors, bounded `[low–high ms]` attributions, and empirical `t95` hypothesis verification (`evaluate_hypothesis()`).
-- **Local Dashboard, Watcher & Overlay HUD (M2):** FastAPI backend + React 19 / TypeScript SPA (`frontend/`), debounced telemetry folder watcher (`watcher.db` + `watcher.lock`), `OverlayBrief` compiler, offline preview, and live `Data Sender` bridge (`127.0.0.1:28765`) with click-through Windows topmost HUD.
-- **Local Loopback LLM Coaching Narrator (M3):** Async SQLite-backed worker (`narrator.db` + `narrator.lock`) targeting local OpenAI-compatible servers (default `http://127.0.0.1:11434/v1`), strict loopback guard (`allow_remote=False`), non-streaming structured JSON outputs (`stream=False`), and deterministic numeric/verdict grounding validation with bounded single repair retry.
-- **Run Lifecycle Integrity Primitives (M4 Slice 1):** `vektor.practice` canonical telemetry SHA-256 fingerprinting and fail-closed `practice.db` deletion tombstones, `delete_execution_lock` -> `lifecycle_operation_lock` OS byte-range locking, transactional `delete_run()` cascades & snapshot ownership protection, `_claim_verified_verdict_issuer()` terminal verdict protection, and watcher `deleted_by_operator` retry exclusion.
-- **Practice Workstation (M4):** The Practice workspace manages sessions, run curation, deletion recovery, progression, and staged hypothesis cohorts. The CLI exposes the same workflows for local automation. [CLI reference](docs/operations/cli-reference.md)
-
-### Explicit Limitations Today
-- **Target game & modes:** Trackmania (2020) single-player time trials via Openplanet (`main.as` / `Data Sender`), TMDojo CSV/JSON, and TMTAS JSON. Binary `.Replay.Gbx` frame extraction is unsupported (`telemetry_extraction_supported=False`).
-- **Unsigned Openplanet plugin vs. Starter Access:** Native [`plugins/openplanet_vektor/`](plugins/openplanet_vektor) requires Openplanet Developer Signature Mode; $0 Starter Access users should use signed **Data Sender** with `vektor overlay live` ([docs/openplanet_setup.md](docs/openplanet_setup.md)).
-- **Public exchange clients:** TMX / TMTAS clients were test-verified under `httpx.MockTransport`, not live external exchange traffic ([docs/M1_ACCEPTANCE.md](docs/M1_ACCEPTANCE.md)).
-
----
-
-## Quickstart
+From the repository root, with Python 3.12 and [uv](https://docs.astral.sh/uv/) installed, run the terminal demo.
 
 ```powershell
-# 1. Install Python dependencies (Python 3.12 required)
-uv sync --dev
-
-# 2. Verify lint & isolated synthetic demo
-uv run ruff check src tests
-$env:VEKTOR_HOME = "<writable-scratch-dir>\vektor_demo"
+uv sync --locked --dev
 uv run vektor demo
 ```
 
-### Running the Full Test Suite Safely (Windows Isolation)
-
-Always isolate `VEKTOR_HOME` and `--basetemp` onto a writable directory with free disk space so tests never touch your real `~/.vektor` directory or fill the system drive:
+The demo creates a temporary database and prints an attribution report followed by a verification table. Expect a `SUPPORTED` verdict for the synthetic corner drill. To explore sample laps in the browser, build the frontend with Node.js and npm, then start the workstation. This PowerShell example uses a fresh local library.
 
 ```powershell
-$env:VEKTOR_HOME = "<writable-drive>\tmp\vektor_test_home"
-New-Item -ItemType Directory -Force -Path $env:VEKTOR_HOME | Out-Null
-.\.venv\Scripts\python.exe -m pytest tests -v --basetemp="<writable-drive>\tmp\pytest_tmp"
+npm.cmd --prefix frontend ci
+npm.cmd --prefix frontend run build
+$env:VEKTOR_HOME = Join-Path ([System.IO.Path]::GetTempPath()) ("vektor-sample-" + [guid]::NewGuid())
+uv run vektor ui --no-watch
 ```
 
-See [docs/operations/testing-and-acceptance.md](docs/operations/testing-and-acceptance.md) for frontend Vitest/Vite verification and frozen-path diff gates.
+Open `http://127.0.0.1:8420`, choose **Try sample runs**, and open a player lap. **Lap review** shows the finish time and matched comparison line above the track map. Select a segment on the map to highlight it in the telemetry below. Choose **Analyze against references** in **Attributions** to rank the sources of time loss. When a finding is available, **Review segment** in the lap summary opens its attribution. The sample library persists at `$env:VEKTOR_HOME` after the server stops. [Setup and development](docs/operations/setup-and-development.md)
 
----
+## Use your own runs
 
-## Core Entrypoints (`main` @ `41ec08b`)
+| To do this | Start here |
+| --- | --- |
+| Import telemetry | Choose **Import a capture** or run `uv run vektor ingest examples/sample_openplanet_capture.jsonl` to try the included file. Use `--ref` when importing a reference. [Capture formats](docs/telemetry_format.md) |
+| Capture a live finish on Windows | Start `uv run vektor ui` with its watcher enabled and run `uv run vektor overlay live` in a second terminal with Openplanet Data Sender active. [Openplanet setup](docs/openplanet_setup.md) |
+| Explain a time loss | Open a player lap with at least one reference from the same game, category, ruleset, map, patch and timing method. Review the ranked factors, alternatives and estimated loss in milliseconds. [Analysis and verification](docs/technical/pipeline-and-verification.md) |
+| Test a change over several attempts | Open a **Practice** session for the player and comparability group. Stage follow-up laps for a hypothesis and verify the cohort. The timing sheet shows captured laps. Personal-best progression uses eligible finishes. [Practice lifecycle](docs/technical/practice-lifecycle.md) |
+| Manage the library | Exclude a lap to keep its data while omitting it from practice progression and future pipeline analysis. Deleting it removes stored data and records a tombstone that blocks reimport. [Deletion and recovery](docs/operations/deletion-backup-and-recovery.md) |
 
-| Workflow | Command | Details |
-| :--- | :--- | :--- |
-| Synthetic closed-loop demo | `uv run vektor demo` | [CLI Reference](docs/operations/cli-reference.md) |
-| Ingest telemetry capture | `uv run vektor ingest <path> --player-id local_player [--ref]` | [CLI Reference](docs/operations/cli-reference.md) |
-| Analyze / verify / history | `uv run vektor analyze <run_id>`, `vektor verify`, `vektor history` | [Pipeline & Verification](docs/technical/pipeline-and-verification.md) |
-| Fetch TMX metadata / replay | `uv run vektor fetch-tmx <track_id>` | [Ingestion & Schema](docs/technical/ingestion-and-schema.md) |
-| Launch UI & embedded watcher | `uv run vektor ui [--no-watch] [--no-open]` | [API & Frontend](docs/technical/api-and-frontend.md) |
-| Standalone folder watcher | `uv run vektor watch [--watch-dir <dir>] [--once]` | [Openplanet Setup](docs/openplanet_setup.md) |
-| Overlay HUD & Data Sender | `uv run vektor overlay {brief\|preview\|live}` | [Openplanet Setup](docs/openplanet_setup.md) |
-| Local LLM narrator | `uv run vektor narrate {check\|run\|hypothesis\|status}` | [Configuration & Data Layout](docs/operations/configuration-and-data-layout.md) |
+## Data and scope
 
----
+Runs and derived results live under `VEKTOR_HOME`, which defaults to `~/.vektor`. The optional narrator sends a structured summary to an OpenAI-compatible endpoint when you request an explanation. The default is loopback. A remote endpoint requires explicit configuration. Analysis and hypothesis verification work without a model. [Configuration and data layout](docs/operations/configuration-and-data-layout.md)
 
-## Documentation Map
+The implemented adapter covers Trackmania single-player time trials. It reads sampled telemetry, including Openplanet JSONL and TMDojo CSV/JSON. A binary `.Replay.Gbx` provides header metadata only. Public exchange clients record benchmark-use policy, and the TAS ruleset has its own comparison group. [Ingestion and schema](docs/technical/ingestion-and-schema.md)
 
-- **Project Orientation:** [PROBLEM_STATEMENT.md](PROBLEM_STATEMENT.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [docs/README.md](docs/README.md)
-- M4 status and verification [Runtime acceptance](docs/M4_RUNTIME_ACCEPTANCE.md) · [Slice 1 acceptance](docs/m4/M4_STATUS_AND_SLICE1.md) · [Original roadmap](docs/m4/SLICES_2_TO_5_ROADMAP.md)
-- **Technical Deep Dives:** [Ingestion & Schema](docs/technical/ingestion-and-schema.md) · [Pipeline & Verification](docs/technical/pipeline-and-verification.md) · [Practice Lifecycle](docs/technical/practice-lifecycle.md) · [Storage & Consistency](docs/technical/storage-and-consistency.md) · [API & Frontend](docs/technical/api-and-frontend.md) · [Telemetry & Brief Format](docs/telemetry_format.md)
-- **Operations & Runbooks:** [Setup & Development](docs/operations/setup-and-development.md) · [CLI Reference](docs/operations/cli-reference.md) · [Configuration & Data Layout](docs/operations/configuration-and-data-layout.md) · [Testing & Acceptance](docs/operations/testing-and-acceptance.md) · [Deletion, Backup & Recovery](docs/operations/deletion-backup-and-recovery.md) · [Troubleshooting](docs/troubleshooting.md) · [Known Limitations](docs/operations/limitations-and-failure-modes.md)
-- **Historical Milestone Records:** [M1 Acceptance](docs/M1_ACCEPTANCE.md) · [M2-C Checklist](docs/M2C_RUNTIME_ACCEPTANCE.md) · [M3 Runtime Acceptance](docs/M3_RUNTIME_ACCEPTANCE.md)
+[Documentation index](docs/README.md) · [CLI reference](docs/operations/cli-reference.md) · [Architecture](ARCHITECTURE.md) · [Recorded M4 acceptance](docs/M4_RUNTIME_ACCEPTANCE.md)

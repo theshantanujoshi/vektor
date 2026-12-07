@@ -1,6 +1,6 @@
 # Run Ingestion & Canonical Data Model
 
-Authoritative technical reference for Vektor's ingestion pipeline, Trackmania adapters, `PublicSourcePolicy`, and 5-layer Pydantic domain schema (`m3-complete` frozen core + Slice 1 ingestion tombstone gate).
+Vektor normalizes Trackmania telemetry into a canonical run with observations, derived evidence and a run outcome. This page describes the ingestion and comparison contracts.
 
 ---
 
@@ -12,7 +12,7 @@ Entry point: [`ingest_run`](../../src/vektor/pipeline.py) (`vektor.pipeline.inge
 2. **Capture Parsing (`ingest.py`):**
    - `load_telemetry_file()` in [`src/vektor/adapters/trackmania/ingest.py`](../../src/vektor/adapters/trackmania/ingest.py) parses Openplanet `.jsonl` / `.ndjson` / `.json` and TMDojo `.csv` / `.json` via `load_tmdojo_telemetry()`.
    - `context_overrides` (`map_or_seed`, `ruleset`, `patch`) and explicit `run_id` / `player_id` / `is_reference` flags are applied before persistence.
-3. **M4 Slice 1 Tombstone & Pending-Delete Gate:**
+3. **Tombstone and pending-deletion checks**
    - Acquires `lifecycle_operation_lock(store.base_dir)`.
    - Computes canonical telemetry digest (`compute_canonical_telemetry_sha256(run)`) and invokes `check_ingestion_tombstone(store.base_dir, run, path, precomputed_telemetry_sha256=...)`. Raises `DeletedRunTombstoneError` on an active tombstone hit or `TombstoneReadinessError` if `practice.db` is partially initialized.
    - Invokes `assert_runs_not_deleting(store.base_dir, [run.run_id])`; raises `RunPendingDeletionError` if an in-flight deletion owns that `run_id`.
@@ -26,7 +26,7 @@ For wire specifications of Openplanet captures and `OverlayBrief`, see [Telemetr
 
 Implemented in [`src/vektor/adapters/trackmania/public_refs.py`](../../src/vektor/adapters/trackmania/public_refs.py):
 
-- **`TrackmaniaPublicClient`:** Fetches metadata and optional replay artifacts from TrackmaniaExchange (`fetch-tmx`) and TMTAS Exchange (`tas` ruleset isolated from `standard_no_tas`). Automated tests verify this client under `httpx.MockTransport` (`mocked HTTP`).
+- **`TrackmaniaPublicClient`:** Fetches metadata and optional replay artifacts from the public exchanges. The CLI exposes TrackmaniaExchange as `fetch-tmx`. Exported TMTAS telemetry uses the `tas` ruleset. Automated tests verify this client under `httpx.MockTransport` (`mocked HTTP`).
 - **`PublicSourcePolicy`:** Every public benchmark artifact records:
   - `origin_url: str`
   - `retrieved_at: str`
@@ -65,4 +65,4 @@ Layer 5: PerformanceAttribution (attribution_id, target_run_id, reference_run_id
 game | category | ruleset | map_or_seed | patch | timing_method
 ```
 
-Player runs, reference runs, `track_snapshots`, hypotheses, overlay briefs, and content-based deletion tombstones are isolated strictly within their `comparability_key` (for instance, `standard_no_tas` and `tas` runs on the same map never share baselines or snapshots).
+Comparisons, snapshots and hypotheses use this key. A `tas` run and a `standard_no_tas` run on the same map belong to different groups. Content-based tombstone matches use the comparability key, while run-ID tombstone matches are global.

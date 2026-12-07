@@ -8,7 +8,7 @@
 ## 1. Exact Verification Commands & Observed Results
 
 > **Environment Note (Historical 2026-11-26 Run):** On the M1 Windows runner, `%LOCALAPPDATA%\Temp` raised `[WinError 5] Access is denied` for `pytest` `tmp_path`, so `TEMP` and `TMP` were set to `D:\tmp` for test runs.  
-> **Reconciliation Note:** Historical links below have been updated to repository-relative paths without altering M1 claims or metrics. Current merged `main` verification runs tests via isolated `.venv\Scripts\python.exe -m pytest -v --basetemp <dir>` with a scratch `VEKTOR_HOME`; see [Testing and Acceptance Procedures](operations/testing-and-acceptance.md).
+> This record covers the November 2026 M1 verification. Find current verification commands in [Testing and acceptance](operations/testing-and-acceptance.md).
 
 | Check | Exact Command | Observed Result |
 | :--- | :--- | :--- |

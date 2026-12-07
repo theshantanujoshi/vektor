@@ -1,81 +1,37 @@
-# Practice Lifecycle, Tombstones & Locking Primitives (M4 Slice 1)
+# Practice sessions, progression and recovery
 
-Technical reference for **M4 Slice 1** protections merged at commit `41ec08b`.
+A session groups laps for one player and comparability key. A hypothesis cohort selects the attempts used to test one drill. Opening a session starts collecting matching laps. Verifying a cohort is a separate, explicit action. [Practice service](../../src/vektor/practice/service.py) · [Cohort service](../../src/vektor/practice/cohorts.py)
 
-This page describes the Slice 1 lifecycle primitives used by the practice service. For the current workflows, see [the CLI reference](../operations/cli-reference.md) and [M4 runtime acceptance](../M4_RUNTIME_ACCEPTANCE.md).
+## Follow a practice session
 
----
+1. Import a player lap and read the comparability key from the ingest output or `vektor history`. In the workstation, choose **Practice** and select the player and track group.
+2. Start a session. In the workstation, choose whether to close the existing open session. The CLI closes it by default. Passing `--keep-existing` reports a conflict when that scope already has an open session.
+3. Subsequent eligible player imports and watcher ingests join the matching open session automatically. To include earlier laps, assign them individually or backfill unassigned player runs into an imported session. A split moves selected members to a separate session.
+4. Review the timing sheet and the personal-best report. The sheet lists player captures for the selected session or all captures in the scope. Progression spans sessions for the player and comparison group, includes eligible unassigned laps, and orders them by creation time with run ID as a tie-breaker. [Session commands](../operations/cli-reference.md) · [Timing sheet](../../frontend/src/components/PracticeTimingSheet.tsx)
 
-## 1. Canonical Telemetry Fingerprinting ([`src/vektor/practice/fingerprint.py`](../../src/vektor/practice/fingerprint.py))
+A progression point requires a completed, valid, non-reference run that is eligible for practice. Excluded runs and pending deletions are filtered out. The Trackmania adapter marks runs with a respawn or inferred wall impact invalid. A session can therefore show two finishes and no personal best. This happened in the live check with the 20.364 s and 20.315 s laps. [Trackmania adapter](../../src/vektor/adapters/trackmania/adapter.py) · [M4 runtime evidence](../M4_RUNTIME_ACCEPTANCE.md)
 
-- **`compute_canonical_telemetry_sha256(run: CanonicalRun) -> str`:**
-  - Serializes `{"v": 1, "game": run.context.game.strip().lower(), "observations": [...]}` as normalized 9-tuples `[seq, t_ms, pos, vel, speed_ms, heading, up, inputs, extras]`.
-  - `_normalize_value()` checks `bool` strictly before `int`/`float`, enforces `math.isfinite`, rounds floats to 6 decimal places (collapsing `-0.0` to `0.0`), and sorts dictionary keys cleanly (`allow_nan=False`).
-  - Intentionally ignores `run_id`, `player_id`, `is_reference`, `map_or_seed`, `ruleset`, `patch`, `created_at`, provenance, events, decisions, and outcomes so re-ingesting identical driving telemetry across Openplanet JSONL, TMDojo CSV/JSON, `--ref`, or renamed `--run-id` resolves to the exact same digest.
-- **`compute_file_raw_sha256(path: Path) -> str`:** Raw byte SHA-256 (`hashlib.file_digest`), used only during lazy legacy tombstone fallback.
-- **`DeletedRunTombstoneError(RuntimeError)`:** Carries `tombstone_id`, `run_id`, `comparability_key`, `matched_by`, and `reason`.
+## Verify a cohort
 
----
+Start testing a hypothesis, link sessions or stage individual runs, and inspect the staged list. A cohort can have explicit include and exclude overrides. Baseline runs, reference runs and runs from other comparison groups are ineligible. Run-level exclusion also removes a run from staged verification. Use `vektor verify <hypothesis_id> --staged` for the full cohort, or add `--only-session <session_id>` for a linked session. [CLI reference](../operations/cli-reference.md)
 
-## 2. Fail-Closed Tombstone & Guard Readers ([`src/vektor/practice/tombstones.py`](../../src/vektor/practice/tombstones.py))
+Verification records the selected follow-ups, rechecks eligibility at commit, and uses the same evaluator as explicit `--runs` verification. If recovery finds a terminal verdict without the matching cohort checkpoint, it records `ambiguous_verdict`. Inspect the stored outcome and use `vektor cohort acknowledge <hypothesis_id>` to acknowledge it. Acknowledgement does not rerun the experiment. [Cohort implementation](../../src/vektor/practice/cohorts.py) · [Verdict rules](pipeline-and-verification.md)
 
-Schema helpers initialized inside `practice.db`:
-- `ensure_tombstones_schema(conn)` creates `deleted_tombstones` and partial `WHERE status = 'active'` indexes (`idx_tombstones_run_id`, `idx_tombstones_comp_sha`, `idx_tombstones_comp_raw_sha`).
-- `ensure_lifecycle_guard_schema(conn)` creates `run_curations` (`curation_status`, indexed via `idx_run_curations_status`) and `pending_deletes` (`stage`, indexed via `idx_pending_deletes_stage`).
+## Curation and deletion
 
-### Fast Absent Path vs. Fail-Closed Initialization Safety
-- `list_pending_delete_run_ids()`, `list_excluded_run_ids()`, `is_run_pending_delete_outbox()`, `assert_runs_not_deleting()`, and `check_ingestion_tombstone()` (returning `TombstoneMatch | None`) return fast no-op results **only when `practice.db` does not exist on disk**.
-- Whenever `practice.db` exists on disk, queries open a read-only WAL connection (`?mode=ro`, `timeout=15.0`, `PRAGMA busy_timeout=15000`) with up to `5` exponential backoff retries (`0.02s` base) on transient `"locked"`, `"busy"`, or `"no such table"` errors—**failing closed with `TombstoneReadinessError`** if required guard tables remain missing rather than bypassing protection.
+| Operation | Effect |
+| --- | --- |
+| Exclude or restore a run | Change its curation status. The canonical run and observations stay in the library. |
+| Change reference status | Change eligibility for future comparisons. Reference runs are omitted from personal-best progression. |
+| Delete a run | Record a pending deletion and snapshot, mark watcher receipts, remove canonical evidence, handle observation and optional source cleanup, then finalize a tombstone. Cited references require explicit force. |
+| Cancel a pending deletion | Available while canonical data still exists and the stage permits it. Watcher rollback checks the saved revision and receipt batch. A conflict preserves the changed receipts and appears in the cancellation report. |
+| Restore a tombstone | Permit future ingestion. Supply a surviving capture for reimport, or request watcher requeue when restoring the tombstone. Reimport creates run data again. |
 
-### Two-Phase Lazy `check_ingestion_tombstone()` Lookup
-1. **Phase 1 (always runs when `practice.db` exists):** Matches `status = 'active'` rows by global `run_id` OR `(telemetry_sha256 IS NOT NULL AND comparability_key = ? AND telemetry_sha256 = ?)` (`run_id` ordered ahead of `telemetry_sha256`, tie-broken deterministically by `created_at ASC, tombstone_id ASC`). Legacy `(NULL, NULL)` rows match strictly by global `run_id` only.
-2. **Phase 2 (lazy raw-file hash trigger):** Runs **only** if Phase 1 missed, `source_path` exists on disk, and an indexed query confirms an active legacy row (`telemetry_sha256 IS NULL AND raw_file_sha256 IS NOT NULL`) exists for that `comparability_key`. Only then does it call `compute_file_raw_sha256(source_path)` to avoid unnecessary disk hashing during normal ingestion.
-3. **Eligibility & Deletion Guard Errors (`tombstones.py`):**
-   - `RunPendingDeletionError`: standalone exception carrying `run_ids` when an operation targets or cites an actively deleting run.
-   - `RunLifecycleEligibilityError`: standalone exception carrying `(code, run_ids, detail)` when run/reference/baseline/candidate/hypothesis eligibility changes mid-flight before pre-commit lock validation.
-   - `TombstoneMatch`: frozen result `(tombstone_id, run_id, comparability_key, matched_by, reason)` returned when `check_ingestion_tombstone()` blocks an incoming capture.
+Source cleanup is opt-in and checks paths and capture identity. The deletion report distinguishes the observation archive, source-file outcomes and pin cleanup. Removing cited evidence can prune attributions, delete dependent hypotheses, or reset a surviving verdict to proposed. [Deletion service](../../src/vektor/practice/deletions.py) · [Backup and recovery](../operations/deletion-backup-and-recovery.md)
 
----
+## Storage protections
 
-## 3. Cross-Thread & Cross-Process Lifecycle Locks
-
-`tombstones.py` exposes two reentrant OS-backed lock context managers (default `timeout_s = 15.0`, never unlinking lockfiles on exit to avoid inode races):
-
-- **`lifecycle_operation_lock(base_dir)`** -> `<base_dir>/.practice_lifecycle.lock`
-- **`delete_execution_lock(base_dir)`** -> `<base_dir>/.practice_delete_exec.lock`
-
-**Exact implementation properties:**
-- Thread registry (`_LOCK_ENTRIES`) guarded by `_REGISTRY_GUARD = threading.Lock()`, keyed by `(kind, resolved_lock_path_lower)` so concurrent first-time callers share one `threading.RLock`.
-- Single absolute monotonic deadline governs both `entry.rlock.acquire()` and non-blocking OS byte-0 lock polling (`msvcrt.locking(..., msvcrt.LK_NBLCK, 1)` on Windows; `fcntl.flock(..., LOCK_EX | LOCK_NB)` on POSIX).
-- Thread-local stack enforces strict DAG lock ordering:
-  ```text
-  delete_execution_lock  ->  lifecycle_operation_lock  ->  SQLite BEGIN IMMEDIATE
-  ```
-  Attempting to acquire `delete_execution_lock` while the current thread already holds `lifecycle_operation_lock` raises `RuntimeError("Lock ordering violation...")`.
-- Helpers `is_lifecycle_operation_lock_held(base_dir)` and `is_delete_execution_lock_held(base_dir)` allow inner methods (`LocalRunStore._delete_run_staged_recovery`) to verify caller lock ownership on the current thread.
-
----
-
-## 4. Protected Storage & Watcher Rules
-
-### Store Deletion Cascades & Snapshot Ownership (`LocalRunStore._execute_delete_run_tx`)
-All mutations execute atomically inside `_write_tx()` (`isolation_level=None`, `PRAGMA busy_timeout = 15000`, explicit `BEGIN IMMEDIATE` / `COMMIT` / `ROLLBACK`):
-- **Reference Guard (`force=False`):** Inspects surviving attributions (`target_run_id != run_id`) and `track_snapshots` rows containing `run_id`. Any citation in attributions, or in snapshots with `"other"`/`"unknown"` ownership or cited by an external surviving hypothesis, raises `ReferenceCitationError` cleanly before any writes.
-- **Attribution Pruning & Cascade:** Surviving attributions with `remaining_refs >= 1` drop `run_id` and record `reference_pruned:<run_id>` in `provenance.note`; attributions left with `0` references are cascade-deleted (preserving schema `min_length=1`).
-- **Three-State Track Snapshot Ownership (`_classify_snapshot_ownership`):**
-  - `"owned"`: `payload["owner_run_id"] == run_id` (or legacy fallback `snapshot_id == f"snap_{run_id}_{comp_key}"` when `"owner_run_id"` key is absent). Deleted if empty after pruning or orphaned with no surviving citing hypothesis.
-  - `"unknown"`: `"owner_run_id"` explicitly present as `None`. **Never** authorizes orphan cleanup on unrelated snapshots (including already-empty snapshots); fails closed if `force=False` when deletion would affect a citation; removes a snapshot only if `force=True` and this deletion actually removed `run_id` leaving `0` refs/lines (`became_empty`).
-  - `"other"`: owned by a different run; deleted only if this deletion removes `run_id`, leaves it empty, and `force=True`.
-- **Hypothesis Cascade & Terminal Verdict Invalidation:** Hypotheses whose `attribution_id` was deleted or whose `baseline_run_ids` shrinks to empty are cascade-deleted. Surviving hypotheses whose `followup_run_ids`, `baseline_run_ids`, `evidence_refs`, backing attribution, or snapshot was affected have evidence pruned (`pruned_evidence_refs:...`) and—if previously in a terminal status (`SUPPORTED`, `REFUTED`, `INCONCLUSIVE`, `NOT_EXECUTED`)—are reset to `PROPOSED` with cleared `followup_run_ids=[]`, `evaluation_summary={}`, `verdict_invalidated:<status>:deleted_run:<run_id>`, and IDs listed in `DeleteRunReport.invalidated_hypothesis_ids`.
-
-### Staged Recovery Path (`LocalRunStore._delete_run_staged_recovery`)
-Private Stage 2 entry point enforcing three nested fences: current thread holds `delete_execution_lock` -> pre-check `pending_deletes` outbox -> acquire `lifecycle_operation_lock` -> second outbox check (`is_run_pending_delete_outbox`) to close stale-precondition races -> `_write_tx()`.
-
-### Direct Mutators & Terminal Verdict Grant
-- `save_run`, `save_attributions`, `save_track_snapshot`, `set_run_reference`, and `transition_hypothesis_status` all acquire `lifecycle_operation_lock` and call `assert_runs_not_deleting()` before writing. `save_run` checks pending deletion *before* writing `.npz` frames to disk.
-- Terminal `save_hypothesis()` requires an active one-shot `_VerifiedVerdictGrant` claimed exclusively inside `verify_hypothesis_on_runs()` via `_claim_verified_verdict_issuer()` (verified by `db_path`, object identity `hypothesis is grant.hypothesis`, `hypothesis_id`, `status`, and `_has_valid_evaluation_summary()`).
-
-### Pipeline & Watcher Exclusion Guarantees
-- **`RunExcludedError`** (`pipeline.py`): Raised directly when explicit target/reference/follow-up runs are soft-excluded in `practice.db` (distinct from generic `ValueError` and `RunPendingDeletionError`).
-- **`WatcherStore.reset_receipts_for_retry(source_paths=...)` (`watcher/db.py`):** Passing `source_paths=[]` returns `[]` without falling through to bulk reset; explicit and bulk paths both exclude `status = 'ignored' AND COALESCE(last_error, '') = 'deleted_by_operator'`. Restoring deleted receipts requires explicit `restore_deleted_receipts_by_run_id()` or `reset_deleted_receipts_by_run_ids()`.
-- **`TelemetryWatcherService` (`watcher/service.py`):** Records `DeletedRunTombstoneError` catches cleanly as `status='ignored'`, `last_error='deleted_by_operator'`, and skips `list_pending_delete_run_ids()` when auto-analyzing new runs.
+- `practice.db` schema version 2 contains session membership, curation, cohorts, deletion checkpoints, tombstones, pending pin clears and watcher requeues. The store initializes or migrates supported schemas and rejects inconsistent metadata. [Practice store](../../src/vektor/practice/db.py) · [Schema](../../src/vektor/practice/schema.py)
+- Active tombstones match a run ID globally or a canonical telemetry fingerprint within its comparability group. The fingerprint normalizes observation data and omits run ID, player and reference status. For legacy records with only a raw-file digest, ingestion can hash the source bytes after a scoped lookup. [Fingerprints](../../src/vektor/practice/fingerprint.py) · [Guard readers](../../src/vektor/practice/tombstones.py)
+- Cooperating writers take the deletion execution lock before the lifecycle lock when both are needed. SQLite transactions apply to individual databases. Startup reconciliation resumes recorded work or reports an unresolved state. [Storage and consistency](storage-and-consistency.md)
+- The API and practice CLI use a durable pin-generation journal. A pending clear checks the captured identity and the live pin before modifying preferences. A newer pin supersedes the old request. Legacy or unverifiable identity defers the clear. [Pin executor](../../src/vektor/practice/pins.py) · [Generation journal](../../src/vektor/practice/generations.py)

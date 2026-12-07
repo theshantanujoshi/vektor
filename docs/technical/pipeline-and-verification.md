@@ -1,53 +1,28 @@
-# Alignment, Attribution, Verification & Narrator Pipeline
+# How Vektor explains and verifies a time loss
 
-Technical reference for Vektor's deterministic analytical math (`m3-complete` frozen core), pre-commit Slice 1 lifecycle guards in `pipeline.py`, and M3 local LLM narrator grounding.
+Analysis compares a player lap with reference laps from the same comparison group. Verification uses the player's own baseline and follow-ups to test a change. A reference time helps identify a drill. The player's baseline determines whether the drill produced a measurable gain. [Pipeline](../../src/vektor/pipeline.py)
 
----
+## Align the lap and locate the loss
 
-## 1. Spatial Alignment & Segment Modeling ([`src/vektor/alignment/`](../../src/vektor/alignment))
+The alignment code projects observations onto distance along a track corridor. It stores reference lines separately so an alternate line inside the corridor can be compared on its own merits. Segment outcomes include elapsed time, entry and exit speed, path length and incidents. [Track geometry](../../src/vektor/alignment/track_geometry.py) · [Spatial alignment](../../src/vektor/alignment/spatial.py)
 
-- **`TrackGeometry` & `ReferenceLine` ([`track_geometry.py`](../../src/vektor/alignment/track_geometry.py)):** Physical corridor geometry (`s_grid_m`, centerline points/tangents/normals, `corridor_half_width_m`, curvature, surface types) is separated from valid racing lines (`valid_lines: tuple[ReferenceLine, ...]`). Multiple fast reference lines on the same map remain distinct so valid alternative lines inside the corridor are not mislabeled as `route_divergence`.
-- **`align_run_to_track` ([`spatial.py`](../../src/vektor/alignment/spatial.py)):** Aligns `RawObservation` trajectories spatially along track station `s_m`, identifies `RouteDivergenceInterval` sections outside corridor tolerances, handles DNF / partial runs cleanly without out-of-bounds failures, and segments trajectories (`segments.py`, `TrackSegment`).
+The attribution engine estimates the onset of a deficit and how much entered the segment as a speed loss from upstream. It reports a primary factor, alternatives, low/median/high deficit estimates in milliseconds and the supporting measurements. The hypothesis generator turns selected factors into drills with measurable targets, baseline run IDs and a track snapshot. [Attribution](../../src/vektor/attribution) · [Hypothesis generator](../../src/vektor/hypothesis/loop.py) · [Report composer](../../src/vektor/coaching/composer.py)
 
----
+## Interpret a verdict
 
-## 2. Deterministic Attribution & Coaching ([`src/vektor/attribution/`](../../src/vektor/attribution), [`src/vektor/coaching/`](../../src/vektor/coaching))
+The evaluator checks the targeted segment. It uses valid baseline outcomes when available and falls back to the available baseline outcomes for that segment if all are invalid. A follow-up counts as adherent when its segment is valid and it satisfies all target predicates. The observed gain is the baseline median segment time minus the median time of adherent follow-ups. With at least three baseline observations the noise estimate uses baseline variation and a Student's *t* critical value. With fewer, the default noise margin is the larger of 40 ms and 1.5% of baseline segment time. The required gain is the larger of that noise margin and the practical threshold (at least 25 ms or 0.5% of segment time, whichever is greater). [Evaluator](../../src/vektor/hypothesis/loop.py)
 
-- **Deficit, Onset & Carryover Decomposition (`detectors.py`, `engine.py`):**
-  - `extract_factor_scores()`, `detect_deficit_onset()`, and `estimate_carryover_vs_intrinsic()` quantify bounded deficit estimates (`deficit_ms_low <= deficit_ms_median <= deficit_ms_high`), pinpoint upstream deficit onset (`onset_s_m`, `onset_offset_before_segment_m`), and rank `primary_factor` vs `alternative_factors` with `SupportLabel` confidence (`attribute_performance_gaps()`).
-  - `compute_segment_outcomes()` rolls frame metrics into segment-level speeds, path length, lateral offset, incidents, and `valid_segment`.
-- **Hypothesis & Drill Composer ([`composer.py`](../../src/vektor/coaching/composer.py)):** Emits falsifiable `CoachingHypothesis` candidates tied to a single segment, `attribution_id`, quantitative `BehaviorPredicate` targets, and baseline run history (`baseline_run_ids`).
+| Verdict with default settings | Condition |
+| --- | --- |
+| `supported` | At least two adherent follow-ups, gain strictly above the threshold, and median exit speed within 1 km/h of baseline or faster. |
+| `refuted` | At least three adherent follow-ups and zero or negative median gain. |
+| `not_executed` | Fewer than two adherent follow-ups, except for the all-invalid case below. |
+| `inconclusive` | At least two invalid follow-ups and no valid follow-ups, or enough adherent attempts to evaluate but insufficient evidence for support or refutation. |
 
----
+The staged route selects its follow-ups under the lifecycle lock and keeps that lock through the cohort checkpoint and verdict commit. The evaluation summary records the counts, observed gain, threshold, noise source and exit-speed check. Explicit verification accepts run IDs. Staged verification obtains the eligible IDs from a hypothesis cohort. Before writing a verdict, the pipeline rechecks eligibility and the underlying evidence under the lifecycle lock. Deleting evidence later can invalidate a verdict. [Practice lifecycle](practice-lifecycle.md) · [Run store](../../src/vektor/storage/store.py)
 
-## 3. Empirical Hypothesis Verification (`evaluate_hypothesis` & `verify_hypothesis_on_runs`)
+## Feedback during and after a run
 
-Entry points: [`evaluate_hypothesis`](../../src/vektor/hypothesis/loop.py) and [`verify_hypothesis_on_runs`](../../src/vektor/pipeline.py).
+The HUD compiles a map- and ruleset-scoped brief with up to three cues. The state machine uses distance, speed and supported predicates to display feedback during a lap. Recorded HUD preview replays stored telemetry through that machinery. A cue flash does not write a hypothesis verdict. [Overlay compiler and runtime](../../src/vektor/overlay)
 
-- **Deterministic Verification Rules ([`loop.py`](../../src/vektor/hypothesis/loop.py)):**
-  - Defaults: `min_adhered_runs=2`, `min_practical_ms=25.0`, `min_practical_ratio=0.005`, `exit_speed_tolerance_kmh=1.0`.
-  - Requires empirical improvement to exceed empirical baseline 95% noise bounds (`t95` / small-sample fallback) plus practical thresholds while preserving exit speed tolerances (`exit_speed_preserved`).
-  - Terminal verdicts: `SUPPORTED`, `REFUTED`, `NOT_EXECUTED`, `INCONCLUSIVE`.
-- **Slice 1 Lock & Authenticity Guarantees (`pipeline.py`):**
-  - Heavy alignment/evaluation runs outside locks.
-  - Before `analyze_run_against_references()` or `verify_hypothesis_on_runs()` persists results, it acquires `lifecycle_operation_lock(store.base_dir)`, checks `assert_runs_not_deleting()`, excludes soft-excluded (`RunExcludedError`) or promoted candidate (`RunLifecycleEligibilityError`) runs, and recomputes `_hypothesis_verification_basis()` digests across the hypothesis, backing attribution/snapshot rows, and run `.npz` / SQLite data. Any mid-flight mutation aborts with zero DB writes.
-  - Terminal verdict writes via `store.save_hypothesis()` require an unconsumed, context-scoped `_VerifiedVerdictGrant` obtained strictly through `_claim_verified_verdict_issuer()` inside `verify_hypothesis_on_runs()`. Direct `transition_hypothesis_status()` calls targeting terminal statuses always raise `ValueError`.
-
----
-
-## 4. M3 Local LLM Narrator ([`src/vektor/narrator/`](../../src/vektor/narrator))
-
-All M3 narrator components are **Implemented / Verified / Frozen** at `m3-complete`:
-
-- **Explicit Invocation Only:** Runs strictly from `vektor narrate run|hypothesis` CLI commands or `/api/runs/{id}/narrate` & `/api/hypotheses/{id}/narrate`. Watcher auto-analyze and `GET /api/overlay/brief` make zero LLM calls.
-- **Privacy & Structured JSON (`client.py`):** Connects to OpenAI-compatible HTTP endpoints (default `http://127.0.0.1:11434/v1`). Non-loopback URLs fail unless `allow_remote=True` (`422 REMOTE_ENDPOINT_REJECTED`). Uses non-streaming JSON (`stream=False`, `PROMPT_VERSION = "m3.v1"`).
-- **Deterministic Grounding & Repair (`validator.py`):** Validates `RunDebriefOutput` / `HypothesisVerifyOutput` (`VALIDATOR_VERSION = "m3.v1"`) against payload IDs, verdict status (blocks unnegated confirmation claims when unverified), and grounded numbers. On grounding rejection, executes at most **1 bounded repair retry** (`build_repair_messages`); if still ungrounded, persists `status="fallback"` alongside the intact deterministic data.
-- **Worker & CLI Coordination (`worker.py`, `locking.py`):** `NarratorWorkerService` polls `narrator.db` (`poll_interval_s=0.25`) under `~/.vektor/narrator.lock`. When `vektor ui` does not own the lock, `vektor narrate --wait` (`M3-CLI-01`) acquires a temporary worker under the same lock cleanly.
-- **Status Outcomes (`NarrationStatus`):** `queued`, `running`, `ready` (reusable cache hit per `input_hash` unless `--force`), `fallback`, `unavailable`, `failed` (`fallback`, `unavailable`, and `failed` all remain retryable).
-
----
-
-## 5. M2-C Overlay Compilation & State Machine ([`src/vektor/overlay/`](../../src/vektor/overlay))
-
-- **`compile_overlay_brief()` (`compiler.py`):** Selects the pinned `(comparability_key, hypothesis_id)` cue plus active `PROPOSED` / `TESTING` cues (max `3` cues, default `lookahead_m=120.0`) strictly inside `(map_uid, ruleset)`.
-- **`OverlayStateMachine` (`runtime.py`):** Tracks live spatial station, lookahead cues, `2.5 s` post-segment feedback flashes (`[PASSED]`, `[MISSED]`, `[INFO]`), and `> 25 m` respawn reacquisition (`respawn_deviation_m=25.0`) without network calls or automatic hypothesis verification.
+When requested, the narrator queues a debrief or verification explanation from the stored evidence. Its worker calls an OpenAI-compatible endpoint and validates the response against IDs, numbers and verdicts. An unsuccessful grounding check can trigger one repair attempt followed by a fallback. The watcher and brief compiler perform their own work without generating narration. [Narrator](../../src/vektor/narrator) · [Endpoint settings](../operations/configuration-and-data-layout.md)

@@ -1,57 +1,42 @@
-# Troubleshooting Guide
+# Troubleshoot captures, analysis and the workstation
 
-For destructive-operation safeguards, backup commands, and crash-recovery guarantees, see [Deletion, Backup, and Recovery](operations/deletion-backup-and-recovery.md).
+## The recorder is connected but no lap appears
 
-## Windows Temp Directory Permissions (`WinError 5`) or System-Drive Exhaustion (`Errno 28` / `disk is full`)
+Check the game clock first. Start a timed Solo run and drive through the finish. Idle telemetry shows the connection is working. A successful capture produces a final `ds_*.jsonl` file in a subfolder for the map. The bridge may leave an interrupted write as `.jsonl.part`, and it discards short or aborted runs under normal MLFeed operation. [Data Sender bridge](../src/vektor/overlay/datasender.py)
 
-If `pytest` raises `[WinError 5] Access is denied` under `%LOCALAPPDATA%\Temp`, fails through a `uv` `.exe` trampoline, or hits `OSError: [Errno 28] No space left on device` / `sqlite3.OperationalError: database or disk is full` on a constrained `C:` drive, isolate both `VEKTOR_HOME` and `--basetemp` onto a writable volume with headroom:
+- **The map is empty.** Enable **MLHook** and **MLFeed: Race Data** in Openplanet. Use `--map-uid <uid>` if you need to provide the map identifier explicitly.
+- **The JSONL exists but the lap is missing.** Open **Capture watcher** and check that the parent directory is registered and enabled, the watcher has settled the file, and the receipt shows `ingested`. For a custom `--capture-dir`, register that directory or import the file manually.
+- **The lap appears but no personal best is listed.** **Practice** shows saved runs and their eligibility. Only completed, valid, active player runs count. A respawn or inferred wall impact can invalidate a Trackmania finish. [Openplanet setup](openplanet_setup.md) · [Practice lifecycle](technical/practice-lifecycle.md)
 
-```powershell
-$env:VEKTOR_HOME = "<writable-drive>\tmp\vektor_test_home"
-New-Item -ItemType Directory -Force -Path $env:VEKTOR_HOME | Out-Null
-.\.venv\Scripts\python.exe -m pytest tests -v --basetemp="<writable-drive>\tmp\pytest_tmp"
-```
+## The watcher reports a blocked or failed receipt
 
-Never point tests at your real `~/.vektor` data directory. See [Testing and Acceptance Procedures](operations/testing-and-acceptance.md).
+| Status | What to check |
+| --- | --- |
+| `pending_settle` | Wait for a quiet interval. The default is 1.75 s. A partial JSONL tail can trigger retries. |
+| `ignored` | Read the receipt reason. Well-formed captures with fewer than two samples can be classified as aborted. |
+| `ignored` with `deleted_by_operator` | Inspect the tombstone. Use **Allow reimport** if you intend to import the run again. Ordinary retry skips this receipt. |
+| `failed` | Check the path, format, and the reported parse error. Once corrected, retry from **Capture watcher**. |
+| `WATCHER_EXTERNAL` | A standalone watcher owns the lock for that data directory. Control it from its terminal. The workstation still reads its receipts. |
 
-## Watcher Lock & `409 WATCHER_EXTERNAL`
+[Capture format](telemetry_format.md) · [Deletion and recovery](operations/deletion-backup-and-recovery.md)
 
-Only one process owns `<VEKTOR_HOME>/watcher.lock` at a time:
+## A comparison or HUD brief is missing
 
-- If standalone `vektor watch` is already running, `vektor ui` launches cleanly in **`external` observer mode**.
-- In external mode, pause/resume/rescan requests in the web UI return `409 WATCHER_EXTERNAL` by design; control or stop the standalone `vektor watch` terminal process instead.
-- External ingests still refresh the UI automatically via `ProjectionService`'s read-only SQLite `PRAGMA data_version` check.
+`OVERLAY_CONTEXT_NOT_FOUND` indicates that the requested map, ruleset or comparability key could not be resolved. Check the map and ruleset on the capture. `NO_COMPARABLE_REFERENCES` indicates that the selected group needs a reference run. Import a matching reference with `--ref`, or mark an existing eligible capture as a reference in **Practice**. [Comparability fields](technical/ingestion-and-schema.md) · [CLI reference](operations/cli-reference.md)
 
-## Watcher Receipts (`ignored`, `failed`, and `deleted_by_operator`)
+The native Openplanet HUD can load a previously fetched brief from its map cache when the server is unavailable. If port 8420 is busy, launch `uv run vektor ui --port 8430` and set the native plugin's **Backend API URL** to `http://127.0.0.1:8430`. The Python Data Sender bridge reads the local library directly. [Openplanet setup](openplanet_setup.md)
 
-- **`ignored`:** Syntactically valid file with `< 2` telemetry samples (for example, an aborted run during countdown). Left untouched on disk.
-- **`ignored` (`last_error="deleted_by_operator"`):** Created/retained when a captured run was removed under an operator deletion tombstone. Both explicit and bulk `WatcherStore.reset_receipts_for_retry()` calls skip `deleted_by_operator` receipts automatically so retried failed files never resurrect deleted runs.
-- **`failed`:** Truncated/corrupt JSONL line, missing position vectors, or unreadable capture. Original source files remain untouched; retry via the dashboard **Watcher Manager** panel (`POST /api/watcher/receipts/retry`).
+## The local coach is unavailable
 
-## Port `8420` Already in Use
+Run `uv run vektor narrate check` to inspect endpoint reachability and model selection. Verify that the model server is running, that the configured model ID matches an installed model, and that the base URL includes the compatible API prefix such as `/v1`. The default allows loopback hosts. A remote endpoint requires opt-in. For `RUN_NOT_ANALYZED`, analyze the lap first. A `fallback` result supplies a deterministic explanation when the model response cannot be grounded. [Narrator configuration](operations/configuration-and-data-layout.md)
 
-Openplanet's `S_OverlayApiUrl` defaults to `http://127.0.0.1:8420`. If another local process occupies port `8420`:
+## Trackmania crashes during capture
 
-1. Start `vektor ui` on another port, e.g. `uv run vektor ui --port 8430`.
-2. Update **Settings → Overlay HUD → Backend API URL** inside Openplanet (`F3`) to match `http://127.0.0.1:8430`.
+A game exit can end the telemetry stream before the finish is saved. If GPU memory is constrained, run the recorder with `--no-hud` and stop concurrent model generation while driving. A connected bridge and an empty capture list describe separate conditions. Check for a finalized capture after restarting the game. [Recorded runtime observations](M4_RUNTIME_ACCEPTANCE.md)
 
-## Overlay Brief Errors (`404` / `409`) & Offline Mode
+## The workstation or data directory is unavailable
 
-- **`404 OVERLAY_CONTEXT_NOT_FOUND`:** No runs recorded yet for `(map_uid, ruleset)`. Drive one run or seed/ingest telemetry first.
-- **`409 NO_COMPARABLE_REFERENCES`:** Player runs exist, but no active non-deleting `is_reference=True` run matches `(map_uid, ruleset)` yet. Record a spectated ghost (`is_spectated_ghost: true`) or mark/ingest a reference run.
-- **Backend stopped while driving:** If `vektor ui` is not running, Openplanet falls back to `PluginStorage\vektor\briefs\<map_uid>.json` (`cache`) if previously fetched on that map.
-
-## M3 Local LLM Narrator Errors
-
-- **`REMOTE_ENDPOINT_REJECTED` (`422`):** `base_url` resolved to a non-loopback host while `allow_remote=False` (default). Point `VEKTOR_LLM_BASE_URL` at `http://127.0.0.1:11434/v1` (or pass `--allow-remote` intentionally).
-- **`ENDPOINT_OFFLINE` / `MODEL_UNAVAILABLE` (`status="unavailable"`):** Ensure local Ollama (`127.0.0.1:11434/v1`) or your OpenAI-compatible server is running and the configured model tag is pulled. Verify with `uv run vektor narrate check`.
-- **`status="fallback"` (`GROUNDING_REJECTED`):** Local model output failed numeric/verdict grounding verification after 1 bounded repair retry (e.g., `VEKTOR_LLM_MAX_OUTPUT_TOKENS` too tight or noisy model response). Deterministic coaching remains intact and retryable once model/config is corrected.
-- **`409 RUN_NOT_ANALYZED`:** Only player runs with persisted attributions can be debriefed via `POST /api/runs/{run_id}/narrate` or `vektor narrate run`.
-
-## M4 Slice 1 Practice Lifecycle & Storage Exceptions
-
-- **`DeletedRunTombstoneError`:** Re-ingesting a globally deleted `run_id` or matching `(comparability_key, telemetry_sha256)` (or legacy raw-file SHA-256) is blocked fail-closed by `practice.db` (`deleted_tombstones`).
-- **`TombstoneReadinessError`:** Raised if `practice.db` exists on disk without initialized required guard tables (`deleted_tombstones`, `pending_deletes`, `run_curations`). Inspect/recover `practice.db` rather than bypassing; silent skip is disabled by design.
-- **`RunPendingDeletionError` / `RunExcludedError` / `RunLifecycleEligibilityError`:** Raised when an operation targets a run in `pending_deletes`/`deleting`, soft-excluded in `run_curations`, or altered mid-flight under `lifecycle_operation_lock`.
-- **`ReferenceCitationError`:** Raised by `LocalRunStore.delete_run(run_id, force=False)` when a reference run is still cited by surviving attributions or external/unknown-ownership `track_snapshots`. Pass `force=True` only after reviewing cascade consequences in [Deletion, Backup, and Recovery](operations/deletion-backup-and-recovery.md).
-- **`SPA_NOT_BUILT` (`503`):** Web UI static bundle (`src/vektor/web/static/index.html`) is not present. Run `npm --prefix frontend run build` or use the Vite dev server on `http://127.0.0.1:5173`.
+- **`SPA_NOT_BUILT`.** Build the frontend from the repository root, then reload the workstation. [Setup commands](operations/setup-and-development.md)
+- **Temp directory access denied or disk full.** Use fresh `VEKTOR_HOME` and pytest temp paths on a writable volume. [Test commands](operations/testing-and-acceptance.md)
+- **`PRACTICE_STORE_UNREADY` or `PRACTICE_OUTBOX_CORRUPT`.** Check the data directory and preserve a backup before recovering the affected store. [Recovery runbook](operations/deletion-backup-and-recovery.md)
+- **`RUN_PENDING_DELETION`, `RUN_EXCLUDED` or `REFERENCE_IN_USE`.** Review the run's curation or deletion status in **Practice**. The deletion runbook explains the recovery options and what force deletion does to cited evidence. [Recovery runbook](operations/deletion-backup-and-recovery.md)

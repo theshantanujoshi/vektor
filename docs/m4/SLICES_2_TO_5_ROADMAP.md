@@ -1,4 +1,4 @@
-# M4 Slices 2–5 Roadmap
+# Historical M4 Slices 2–5 roadmap
 
 This is the historical roadmap written at the Slice 1 checkpoint. Status labels below describe that checkpoint. The workspace now includes the practice store, API, CLI and workstation. [M4 runtime acceptance](../M4_RUNTIME_ACCEPTANCE.md) records offline verification and the two captured Trackmania finishes.
 

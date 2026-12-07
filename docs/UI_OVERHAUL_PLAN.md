@@ -1,8 +1,8 @@
 # Vektor UI overhaul
 
-Planning draft for the M4 workstation and its companion driving HUD. The recommended first design study is the moment a driver opens a finished lap. The implementation order can change if drivers spend more time following an open session.
+This design brief describes the workstation before the lap-review and Practice changes. The shipped web app exposes the lap timing sheet, linked map and telemetry, Practice sessions and the recorded HUD preview. Native HUD rendering is covered separately by the existing runtime records. [Current workstation](technical/api-and-frontend.md) ? [M4 verification](M4_RUNTIME_ACCEPTANCE.md)
 
-## What makes today's screens feel generic
+## Findings from the earlier workstation
 
 | Observed in the existing UI | Consequence | Proposed change |
 | --- | --- | --- |
@@ -32,9 +32,12 @@ Use a race timing sheet as the reference for reading order. At the top of a lap 
 
 The first implementation slice belongs in the existing React shell, run selector, corridor map, telemetry charts and shared stylesheet. Practice can follow independently once the lap-row format is settled. The visual changes can use existing projection, session and progression responses. Any need for additional evidence should be recorded against the specific screen before expanding API scope.
 
-## Evidence
+## Verification record
 
-- [Previous visual brief](../ui-overhaul.md)
-- [Desktop Overview capture](../.ui-audit/final-1440x900.png)
-- [Existing HUD cue capture](../.ui-audit/ov-native-03-segment-cue.png)
-- [M4 acceptance and mobile Practice evidence](M4_RUNTIME_ACCEPTANCE.md)
+Lap review uses the selected map-first layout. The summary shows the finish time, comparison line and corner to revisit. The track map follows, with the synchronized telemetry traces below it. The no-reference capture keeps its finish time and shows how to add a comparison.
+
+The follow-up audit compared the prior bundle with the updated workstation at 1440×900, 1280×800, 1024×768 and 390×844. Chrome at 200% browser zoom showed no page-width overflow in either Lap review or Practice. Mouse, touch and keyboard segment selection updated the linked visuals, and opening and closing capture details preserved the selection. The mobile drawer moves focus inside on open and returns it on Escape. Automated accessibility scans of the desktop and mobile lap review and mobile Practice found no violations after the contrast adjustments. The tested 390 px library held 79 entries, including long IDs, and kept scrolling within the library.
+
+The Practice audit displayed both recorded finishes, 20.364 s and 20.315 s, with their inferred-impact eligibility reasons. A separate eligible sample contributed to personal-best progression, disappeared after exclusion, and returned after restoration. Confirmed deletion of that scratch run produced an active tombstone. The browser also exercised the empty library, no-reference lap, pending analysis, offline narrator and recorded HUD preview.
+
+The native overlay source matches its frozen baseline. The Win32 HUD replay checked nine states and rendered the same cue on controlled bright and dark backdrops. On the same machine, 120 paints per version took a median of 1.99 ms at the baseline and 2.16 ms at the current revision. These measurements time Win32 HUD painting on replay. The [M4 runtime record](M4_RUNTIME_ACCEPTANCE.md) contains the earlier live capture and recorded HUD checks.

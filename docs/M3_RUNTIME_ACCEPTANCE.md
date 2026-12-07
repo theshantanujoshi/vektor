@@ -1,6 +1,7 @@
 # vektor M3 Live Local Runtime Acceptance Checklist
 
-**Current Status:** `ACCEPTED / LIVE RUNTIME VERIFIED (m3-complete)`  
+M3 was accepted after live runtime verification. The release tag is `m3-complete`.
+
 **Baseline Frozen Tag:** `m2-c-complete` (`9eaf214`)  
 **Release Hardware & Runtime:** `NVIDIA GeForce RTX 3050 Laptop GPU` (`4,096 MiB` VRAM), `15.34 GiB` RAM, Windows 11, Ollama `0.40.19` (`D:\Ollama`), model `qwen2.5:1.5b` (`65ec06548149`, `986 MB` `Q4_K_M`, Apache 2.0, `OLLAMA_MODELS=D:\ollama-models`, `OLLAMA_CONTEXT_LENGTH=4096`, `OLLAMA_HOST=127.0.0.1:11434`).
 

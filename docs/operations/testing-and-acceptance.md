@@ -1,66 +1,26 @@
-# Testing & Acceptance Procedures
+# Test and verify Vektor
 
-Verification commands and isolation rules for the local Vektor workspace.
+Run these commands from the repository root after installing the backend and frontend dependencies. [Setup](setup-and-development.md)
 
----
+## Backend and frontend checks
 
-## 1. Mandatory Isolation Rules (Windows & Multi-Drive Workstations)
-
-1. **Protect Real User Telemetry:** Never run automated tests, experimental demos, or CLI integration scripts against your real `~/.vektor` directory. Set `VEKTOR_HOME` to a fresh temporary folder before invoking any command that initializes `LocalRunStore`.
-2. **Isolate `--basetemp` Away from Constrained Drives & `.exe` Trampolines:** On Windows systems where `%LOCALAPPDATA%\Temp` hits permission errors (`WinError 5`), `uv` `.exe` script shims misbehave, or `C:` has limited free headroom (`Errno 28` / `sqlite3.OperationalError: database or disk is full`), invoke Python directly inside `.venv` and place `--basetemp` and `VEKTOR_HOME` on a writable drive with ample free space:
+Use a fresh data directory and pytest temp root. Choose a writable drive with enough space for the SQLite and observation fixtures.
 
 ```powershell
-$vektorHome = "<writable-drive>\tmp\vektor_test_home"
-$pytestTmp  = "<writable-drive>\tmp\vektor_basetemp"
-New-Item -ItemType Directory -Force -Path $vektorHome | Out-Null
-$env:VEKTOR_HOME = $vektorHome
-
-# Confirm isolation resolves cleanly BEFORE running pytest
-.\.venv\Scripts\python.exe -B -c "import pathlib; from vektor.storage.store import default_data_dir; assert default_data_dir().resolve() == pathlib.Path(r'$vektorHome').resolve()"
-
-# Run complete backend test suite
-.\.venv\Scripts\python.exe -m pytest tests -v --basetemp="$pytestTmp"
-```
-
-Historical Slice 1 baseline on `41ec08b` (`26` Python test files): **`102 passed, 0 failed, 0 errors, 0 skipped`** (plus 1 upstream Starlette `httpx` deprecation warning).
-
----
-
-## 2. Code Quality & Frontend Checks
-
-```powershell
-# Python linter (Ruff: E, F, I, UP, B, SIM; line-length 100)
+$vektorTestRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("vektor-test-" + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $vektorTestRoot | Out-Null
+$env:VEKTOR_HOME = Join-Path $vektorTestRoot "home"
+$vektorPytestRoot = Join-Path $vektorTestRoot "pytest"
 .\.venv\Scripts\python.exe -m ruff check src tests
-
-# Frontend typecheck, unit tests & production bundle (all Vitest test files)
-npm --prefix frontend run typecheck
-npm --prefix frontend test -- --run
-npm --prefix frontend run build
+.\.venv\Scripts\python.exe -m pytest tests --basetemp $vektorPytestRoot
+npm.cmd --prefix frontend test -- --run --pool=threads --maxWorkers=1
+npm.cmd --prefix frontend run build
 ```
 
-*(Note: `npm --prefix frontend run build` regenerates gitignored bundle files inside `src/vektor/web/static/`.)*
+The build also runs TypeScript checking and regenerates the local bundle in `src/vektor/web/static/`. Use `npm.cmd --prefix frontend run typecheck` to check types by themselves. If the Windows temp directory is inaccessible, put `$vektorTestRoot` on a writable volume. [Troubleshooting](../troubleshooting.md)
 
----
+## Try the complete workflow
 
-## 3. Continuous Frozen-Path & Overlay Diff Gates
+Run `uv run vektor demo` for the deterministic synthetic analysis and verification loop. In a separate scratch library, run the workstation, load sample runs, analyze a lap, and select a segment. In **Practice**, start a session, assign a run, and check the progression table after excluding and restoring it. Use scratch captures for deletion checks. [README quickstart](../../README.md) · [Practice lifecycle](../technical/practice-lifecycle.md)
 
-Any documentation-only or future M4 Slice work must verify zero unintended changes to frozen M1–M3 and M2-C/UI paths:
-
-```powershell
-# M1–M3 analytical, narrator, watcher locking/readiness, Openplanet plugin & dependency lockfiles
-git diff --exit-code m3-complete -- src/vektor/core/ src/vektor/alignment/ src/vektor/attribution/ src/vektor/hypothesis/ src/vektor/coaching/ src/vektor/adapters/ src/vektor/narrator/ plugins/openplanet_vektor/ src/vektor/watcher/locking.py src/vektor/watcher/readiness.py pyproject.toml uv.lock
-
-# Overlay HUD preservation against pre-M4 visual baseline 0ada3b7
-git diff --exit-code 0ada3b7 -- src/vektor/overlay/
-```
-
-Both commands must exit `0` with empty diff output.
-
----
-
-## 4. Synthetic Smoke & Docs Sanity Checks
-
-```powershell
-# Deterministic synthetic end-to-end verification (does not touch ~/.vektor)
-.\.venv\Scripts\vektor.exe demo
-```
+For live acceptance, finish two Trackmania attempts under the same map and ruleset. Check that both capture files produce ingest receipts, appear in the expected session, and have progression entries consistent with their eligibility. Use the recording bridge instructions for setup. [Openplanet setup](../openplanet_setup.md) · [Recorded acceptance and scope](../M4_RUNTIME_ACCEPTANCE.md)

@@ -1,68 +1,39 @@
-# Installation & Development Setup
+# Set up Vektor for local use and development
 
-Operational guide for installing dependencies, building the React workstation UI, and running local development services.
+Install Python 3.12 and [uv](https://docs.astral.sh/uv/). To build the workstation, install Node.js and npm. The locked Vite release accepts Node.js 20.19 or later in the 20.x line, or 22.12 and later. The setup was verified with Node.js 24. Trackmania and Openplanet are needed for live capture on Windows. A local model server is optional. [Package configuration](../../pyproject.toml) · [Frontend dependencies](../../frontend/package.json)
 
----
+## Install and run the workstation
 
-## 1. Prerequisites
-
-| Requirement | Version / Constraint | Notes |
-| :--- | :--- | :--- |
-| **Python** | `>=3.12,<3.13` (`pyproject.toml`) | Required for backend package and dev tools (`ruff`, `pytest`, `pytest-cov`) |
-| **`uv`** | Current release | Manages `.venv` from [`uv.lock`](../../uv.lock) and [`pyproject.toml`](../../pyproject.toml) |
-| **Node.js & npm** | Modern LTS (e.g. Node 20/22+) | Needed only for building/developing [`frontend/`](../../frontend) |
-| **Trackmania (2020) + Openplanet Next** *(optional)* | Windows | Required for live 60 Hz capture or in-game HUD; see [Openplanet Setup](../openplanet_setup.md) |
-| **Local OpenAI-compatible LLM** *(optional)* | e.g. Ollama on `127.0.0.1:11434/v1` | Required only for M3 `vektor narrate` / UI Explain buttons |
-
----
-
-## 2. Backend Environment Installation
-
-From `<repo-root>`:
+From the repository root in PowerShell:
 
 ```powershell
-uv sync --dev
+uv sync --locked --dev
+npm.cmd --prefix frontend ci
+npm.cmd --prefix frontend run build
+uv run vektor ui
 ```
 
-Verify the environment without writing to your personal `~/.vektor` data directory:
+Open `http://127.0.0.1:8420`. The build writes the React bundle to `src/vektor/web/static/`. For an isolated sample library or a terminal-only demo, follow the quickstart. [README quickstart](../../README.md)
+
+## Run Vite against a local API
+
+Use a new data directory for development. Run the API in one terminal.
 
 ```powershell
-uv run ruff check src tests
-$env:VEKTOR_HOME = "<writable-scratch-dir>\vektor_demo"
-uv run vektor demo
+$env:VEKTOR_HOME = Join-Path ([System.IO.Path]::GetTempPath()) ("vektor-dev-" + [guid]::NewGuid())
+uv run vektor ui --no-open --no-watch
 ```
 
----
-
-## 3. Frontend UI Installation & Dev Workflow
-
-The React 19 + TypeScript 5.8 + Tailwind 4 UI resides in [`frontend/`](../../frontend) (`package.json` `vektor-ui v0.2.0`):
+In another terminal, run:
 
 ```powershell
-npm --prefix frontend install
-npm --prefix frontend run typecheck
-npm --prefix frontend test -- --run
-npm --prefix frontend run build
+npm.cmd --prefix frontend run dev
 ```
 
-`npm --prefix frontend run build` outputs the static production bundle into `src/vektor/web/static/`, which is ignored by Git and served directly by `vektor ui` at `http://127.0.0.1:8420`.
+Open `http://127.0.0.1:5173`. Vite proxies `/api` to `127.0.0.1:8420`. Set `VEKTOR_HOME` before using the backend's `--reload` option because its reload factory reads the environment. [Vite config](../../frontend/vite.config.ts) · [Server entry point](../../src/vektor/web/server.py)
 
-### Concurrent Frontend Hot-Reload Mode
-1. Terminal 1 — Start backend API + daemons:
-   ```powershell
-   uv run vektor ui --no-open
-   ```
-2. Terminal 2 — Start Vite dev server (`vite.config.ts` proxies `/api/*` to `http://127.0.0.1:8420`):
-   ```powershell
-   npm --prefix frontend run dev
-   ```
-3. Open `http://127.0.0.1:5173`. CORS in [`src/vektor/web/app.py`](../../src/vektor/web/app.py) explicitly restricts cross-origin dev access to `http://127.0.0.1:5173` and `http://localhost:5173`.
+## Verify a change
 
----
+Run the checks before sharing a change. Each backend test run uses a fresh data directory and its own pytest temp directory. [Testing and acceptance](testing-and-acceptance.md)
 
-## 4. Standard Local Workflows
-
-- **Web Dashboard + Embedded Watcher + Narrator Worker:** `uv run vektor ui` (acquires `watcher.lock` unless standalone `vektor watch` is already running).
-- **Standalone Headless Watcher:** `uv run vektor watch [--watch-dir <path>] [--auto-analyze]` (`vektor ui` detects `watcher.lock` and attaches cleanly in `external` observer mode).
-- **Live Trackmania Bridge (`$0` Starter Access):** `uv run vektor overlay live` (connects to Openplanet `Data Sender` on `127.0.0.1:28765`, draws topmost HUD over Borderless Trackmania, writes `ds_*.jsonl` captures).
-- **Sample Capture Fixture:** [`examples/sample_openplanet_capture.jsonl`](../../examples/sample_openplanet_capture.jsonl) can be tested safely under a scratch `VEKTOR_HOME` using `uv run vektor ingest examples/sample_openplanet_capture.jsonl`.
+To record a finish, configure the Windows capture bridge. To use the same library from the CLI, give both commands the same `--data-dir` or environment value. [Openplanet setup](../openplanet_setup.md) · [CLI reference](cli-reference.md)

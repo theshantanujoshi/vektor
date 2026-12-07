@@ -3,7 +3,7 @@
 **Historical Gate Record Status (at commit `d109e8c`):** `IMPLEMENTATION COMPLETE / LIVE RUNTIME PENDING`  
 **Baseline Tag at Authoring:** `m2-b-complete` (`f9ace94`) — **`m2-c-complete` was gated on passing every item below in real Trackmania 2020 + Openplanet Next.**
 
-> **Reconciliation Note:** Subsequent repository tags show `m2-c-complete` (`9eaf214`) and `m3-complete` (`422ac74a` / `2bd5263`), and live Trackmania + `vektor overlay live` (`Data Sender`) + watcher runtime execution was verified on `2026-11-29` as recorded in [M3_RUNTIME_ACCEPTANCE.md](M3_RUNTIME_ACCEPTANCE.md). The historical checklist below is preserved intact.
+> For the later live Data Sender and watcher checks, see the [M3 runtime record](M3_RUNTIME_ACCEPTANCE.md). For the current setup steps, see [Openplanet setup](openplanet_setup.md).
 
 ---
 

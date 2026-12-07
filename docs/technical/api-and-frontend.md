@@ -1,85 +1,56 @@
-# API & Frontend Architecture
+# HTTP API and workstation
 
-Reference for Vektor's FastAPI server ([`src/vektor/web/`](../../src/vektor/web)) and React 19 local workstation frontend ([`frontend/`](../../frontend)).
+The local UI server listens on `127.0.0.1:8420` by default. Its interactive reference is at `/api/docs`, and its OpenAPI document is at `/api/openapi.json`. The OpenAPI version field identifies the server schema. The workstation serves a React bundle built by Vite. [Application factory](../../src/vektor/web/app.py) · [Setup](../operations/setup-and-development.md)
 
----
+## Runs and analysis
 
-## 1. FastAPI Application & Boundaries ([`src/vektor/web/app.py`](../../src/vektor/web/app.py))
+Paths in the tables are relative to `/api`.
 
-- **Application Factory:** `create_app(...)` builds FastAPI (`version="0.4.0-m3"`) with interactive OpenAPI docs mounted at `/api/docs` and `/api/openapi.json`.
-- **Upload Guard:** `POST /api/runs/ingest` enforces `_DEFAULT_MAX_UPLOAD_BYTES = 50 * 1024 * 1024` (`50 MiB`) -> `413 FILE_TOO_LARGE` and extension whitelist (`.jsonl`, `.ndjson`, `.csv`, `.json`) -> `415 UNSUPPORTED_FORMAT`.
-- **CORS Policy:** Strictly restricted to local Vite dev origins (`http://127.0.0.1:5173`, `http://localhost:5173`), `allow_credentials=False`.
-- **Lifespan Daemons:** On startup, optionally acquires `watcher.lock` (unless standalone `vektor watch` already holds it -> external observer mode) and starts `TelemetryWatcherService` (default `settle_seconds=1.75`) plus `NarratorWorkerService` (`narrator.lock`). Both stop cleanly on shutdown.
-- **SPA & Unknown API Behavior:** All unknown `/api/{rest}` paths return structured JSON `404` (`ErrorEnvelope` with `code="NOT_FOUND"`); static assets from `src/vektor/web/static/` serve the built React SPA (returning `503 SPA_NOT_BUILT` if unbuilt).
+| Method and path | Purpose |
+| --- | --- |
+| `GET /health` | Report data directory, supported games and whether the SPA is built. |
+| `GET /runs` | List runs and comparability groups. Accepts filters for comparability, player and reference role. Run summaries include curation status and the inferred wall-impact count. |
+| `GET /runs/{run_id}` | Return context, events, decisions and the outcome of a stored run. |
+| `POST /runs/ingest` | Upload telemetry as multipart `file` with optional metadata fields. The default application limit is 50 MiB. Supported extensions are `.jsonl`, `.ndjson`, `.csv` and `.json`. |
+| `POST /runs/synthetic-seed` | Add deterministic sample runs for the requested scenario. |
+| `POST /runs/{run_id}/analyze` | Persist analysis, attributions, generated hypotheses and a track snapshot. The request can specify `reference_run_ids`. |
+| `GET /runs/{run_id}/projection` | Return the run, optional track and aligned series, segment outcomes, attributions and hypotheses. `step_m` controls output sampling. |
+| `GET /hypotheses` | List stored hypotheses, optionally filtered by comparison group and status. |
+| `POST /hypotheses/{hypothesis_id}/verify` | Evaluate an explicit list of follow-up runs. |
+| `GET /history/weaknesses` and `GET /public-sources` | Return recurring factors and recorded benchmark-use policy. |
 
----
+[Run and analysis routes](../../src/vektor/web/routes.py) · [Response schemas](../../src/vektor/web/dtos.py)
 
-## 2. HTTP API endpoints
+## Practice sessions, curation and cohorts
 
-Source: [`src/vektor/web/routes.py`](../../src/vektor/web/routes.py). Error responses use `ErrorEnvelope(error=ErrorDetail(code, message, details))`.
+| Resource | Methods and operations |
+| --- | --- |
+| `/sessions` and `/sessions/{session_id}` | List and start sessions using `GET` and `POST` on the collection. Read a session and its run IDs with `GET` on the item, or edit it with `PATCH`. |
+| `/sessions/backfill` and session actions | Use `POST` to backfill unassigned runs. Use `POST` on `/sessions/{session_id}/close`, `/split` or `/assign` to change session membership or status. |
+| `/runs/{run_id}` and run actions | Use `DELETE` on the run with optional `force`, `delete_source_file` and `reason` query parameters. Read `/curation` with `GET`. Use `POST` on `/exclude`, `/restore`, `/reference`, `/cancel-delete` and `/resolve-delete`. Resolution accepts an `action` and `reason`. |
+| `/tombstones` | List records and any pending stages with `GET`. Use `POST /tombstones/{tombstone_id}/restore` with a reason and optional `requeue_watcher`. |
+| `/hypotheses/{hypothesis_id}/cohort` | Read or start the cohort with `GET` or `POST`. Link or unlink a session with `POST` or `DELETE` on `/cohort/sessions/{session_id}`. Acknowledge a recovered terminal verdict with `POST` on `/cohort/acknowledge`. |
+| Hypothesis actions | Use `POST` on `/focus`, `/continue` and `/reset`. Read or edit `/staged-runs` with `GET` or `POST`. Verify with `POST` on `/verify-staged`, optionally scoped by the `only_session_id` query parameter. These paths are under `/hypotheses/{hypothesis_id}`. |
+| `GET /progression` | Return eligible runs and personal-best history for `player_id` and `comparability_key`. |
 
-### Health, Runs, Analysis & History (`9` routes)
-| Method & Path | Purpose | Key Error Codes |
-| :--- | :--- | :--- |
-| `GET /api/health` | Service status, version, store readiness | — |
-| `GET /api/runs` | List `RunSummaryDTO` and `ComparabilityGroupDTO` | — |
-| `POST /api/runs/ingest` | Multipart telemetry file ingest (`<= 50 MiB`) | `415 UNSUPPORTED_FORMAT`, `413 FILE_TOO_LARGE`, `400 UNSUPPORTED_GAME`, `400 INVALID_TELEMETRY` |
-| `POST /api/runs/synthetic-seed` | Seed deterministic synthetic scenario runs | `400 UNKNOWN_SCENARIO` |
-| `GET /api/runs/{run_id}` | Full `RunDetailDTO` (outcome, attributions, hypotheses) | `404 RUN_NOT_FOUND` |
-| `POST /api/runs/{run_id}/analyze` | Align & attribute deficits (`AnalyzeRequestDTO`) | `404 RUN_NOT_FOUND`, `409 NO_COMPARABLE_REFERENCES`, `422 COMPARABILITY_MISMATCH`, `400 ANALYSIS_ERROR` |
-| `GET /api/runs/{run_id}/projection` | Aligned charts & `TrackCorridorDTO` (`ProjectionService`) | `404 RUN_NOT_FOUND`, `404`, `422 COMPARABILITY_MISMATCH` |
-| `GET /api/history/weaknesses` | Aggregated `WeaknessSummaryDTO` by factor/segment | — |
-| `GET /api/public-sources` | Stored non-ML `PublicSourcePolicy` records | — |
+[Practice router and request bodies](../../src/vektor/web/practice_routes.py) · [Practice lifecycle](practice-lifecycle.md)
 
-### Hypotheses (`2` routes)
-| Method & Path | Purpose | Key Error Codes |
-| :--- | :--- | :--- |
-| `GET /api/hypotheses` | List `HypothesisViewDTO` records | — |
-| `POST /api/hypotheses/{hypothesis_id}/verify` | Deterministic follow-up evaluation (`VerifyRequestDTO`) | `404`, `404 RUN_NOT_FOUND`, `422 COMPARABILITY_MISMATCH` |
+## Watcher, HUD and narrator
 
-### Folder Watcher (`8` routes)
-| Method & Path | Purpose | Key Error Codes |
-| :--- | :--- | :--- |
-| `GET /api/watcher/status` | Lock mode (`embedded` vs `external`), counts, sources, revision | — |
-| `POST /api/watcher/sources` | Add `WatchSourceDTO` folder | `422 INVALID_WATCH_PATH` |
-| `PATCH /api/watcher/sources/{source_id}` | Toggle `enabled`, `auto_analyze`, `role`, `recursive` | `404 WATCH_SOURCE_NOT_FOUND` |
-| `DELETE /api/watcher/sources/{source_id}` | Remove watched folder registration | `404 WATCH_SOURCE_NOT_FOUND` |
-| `POST /api/watcher/pause` | Pause embedded watcher sweep | `409 WATCHER_EXTERNAL` |
-| `POST /api/watcher/resume` | Resume embedded watcher sweep | `409 WATCHER_EXTERNAL` |
-| `POST /api/watcher/rescan` | Queue immediate rescan pass | `409 WATCHER_EXTERNAL` |
-| `POST /api/watcher/receipts/retry` | Retry `failed` / `ignored` receipts (skips `deleted_by_operator`) | — |
+| Service | Methods and operations |
+| --- | --- |
+| Capture watcher | `GET /watcher/status`, `POST /watcher/sources`, `PATCH` or `DELETE /watcher/sources/{source_id}`, and `POST` on `/watcher/pause`, `/resume`, `/rescan` and `/receipts/retry` under the watcher prefix. |
+| Overlay | `GET /overlay/brief` compiles the map context, `GET /overlay/prefs` reads preferences, `POST /overlay/pin` pins or clears a focus, and `GET /overlay/preview/{run_id}` replays a stored capture. |
+| Narrator | `GET /narrator/status` probes configuration, and `PATCH /narrator/config` updates preferences. Use `POST /runs/{run_id}/narrate` or `POST /hypotheses/{hypothesis_id}/narrate` to enqueue. Use the corresponding `GET .../narrations` collection or `GET /narrations/{narration_id}` to read results. |
 
-### M2-C Overlay HUD (`4` routes)
-| Method & Path | Purpose | Key Error Codes |
-| :--- | :--- | :--- |
-| `GET /api/overlay/brief` | Compile read-only `OverlayBrief` for `(map_uid, ruleset)` | `404 OVERLAY_CONTEXT_NOT_FOUND`, `409 NO_COMPARABLE_REFERENCES`, `422 OVERLAY_COMPARABILITY_MISMATCH` |
-| `GET /api/overlay/prefs` | Fetch persisted `overlay_prefs.json` | — |
-| `POST /api/overlay/pin` | Pin or clear active hypothesis cue for `map_uid` | `422 OVERLAY_PIN_INVALID`, `404 OVERLAY_CONTEXT_NOT_FOUND`, `404 HYPOTHESIS_NOT_FOUND` |
-| `GET /api/overlay/preview/{run_id}` | Replay run offline through `OverlayStateMachine` (`OverlayPreviewDTO`) | `404 RUN_NOT_FOUND`, `404 OVERLAY_CONTEXT_NOT_FOUND`, `409 NO_COMPARABLE_REFERENCES`, `422 OVERLAY_COMPARABILITY_MISMATCH` |
+[Watcher, overlay and narrator routes](../../src/vektor/web/routes.py)
 
-### M3 Local LLM Narrator (`7` routes)
-| Method & Path | Purpose | Key Error Codes |
-| :--- | :--- | :--- |
-| `GET /api/narrator/status` | Endpoint probe + effective `NarratorConfig` summary | `422 REMOTE_ENDPOINT_REJECTED` |
-| `PATCH /api/narrator/config` | Persist updates to `narrator_prefs.json` | `422 NARRATOR_CONFIG_INVALID` |
-| `POST /api/runs/{run_id}/narrate` | Enqueue `run_debrief` job (`202` async `NarrationRecord`) | `404 RUN_NOT_FOUND`, `409 RUN_NOT_ANALYZED`, `422 REMOTE_ENDPOINT_REJECTED` |
-| `GET /api/runs/{run_id}/narrations` | List run debrief jobs | `404 RUN_NOT_FOUND` |
-| `POST /api/hypotheses/{hypothesis_id}/narrate` | Enqueue `hypothesis_verify` job (`202` async `NarrationRecord`) | `404 HYPOTHESIS_NOT_FOUND`, `422 REMOTE_ENDPOINT_REJECTED` |
-| `GET /api/hypotheses/{hypothesis_id}/narrations` | List hypothesis narration jobs | `404 HYPOTHESIS_NOT_FOUND` |
-| `GET /api/narrations/{narration_id}` | Poll job status (`queued` -> `ready`/`fallback`/`unavailable`/`failed`) | `404 NARRATION_NOT_FOUND` |
+Application errors use an envelope with `error.code`, `error.message` and `error.details`. Lifecycle conflicts return HTTP 409, with codes such as `RUN_PENDING_DELETION`, `RUN_EXCLUDED` and `REFERENCE_IN_USE`. An unavailable practice store returns HTTP 503. Use the OpenAPI operations for field shapes and defaults. [Error mapping](../../src/vektor/web/practice_routes.py) · [Server handlers](../../src/vektor/web/app.py)
 
-The [practice router](../../src/vektor/web/practice_routes.py) adds session management at `/api/sessions`, curation and deletion under `/api/runs/{run_id}`, cohort staging under `/api/hypotheses/{hypothesis_id}`, and tombstone and progression routes. The Practice workspace uses these routes. A practice schema readiness error returns `503 PRACTICE_STORE_UNREADY`.
+## How the React app uses the API
 
----
+The workstation has Lap review, Track & telemetry, Attributions, Hypotheses, Practice, and History & Licensing. Lap review and Track & telemetry put the lap summary above the map and display synchronized traces below the map when aligned telemetry is available. The summary shows a matched comparison line when available and opens the top-ranked attribution through **Review segment**. The lap views share run selection, and the map, traces and attribution views share segment selection. [App](../../frontend/src/App.tsx) · [Lap summary](../../frontend/src/components/RunIntakeBar.tsx)
 
-## 3. Frontend Architecture ([`frontend/`](../../frontend))
+Practice reads session membership and the run inventory for its timing sheet, and reads progression separately. [Practice workspace](../../frontend/src/components/PracticeWorkspace.tsx)
 
-- **Stack (`vektor-ui v0.2.0`):** React `19.1.0`, TypeScript `5.8.3`, `@tanstack/react-query` `^5.74.0`, Tailwind CSS `^4.1.4`, Vite + Vitest (`jsdom`).
-- **Workspace Layout ([`App.tsx`](../../frontend/src/App.tsx)):** Six sections (`overview`, `telemetry`, `attributions`, `hypotheses`, `practice`, `history`), keyboard search (`Ctrl/Cmd+K`), watcher revision invalidation polling (`runs`, `hypotheses`, `weaknesses` automatically refresh on watcher `revision` / `ingested` changes), and synchronized station scrub hook (`useSyncedProgress.ts`).
-- **Component Inventory ([`frontend/src/components/`](../../frontend/src/components)):**
-  - Navigation & Intake: `RunSelectorSidebar.tsx`, `RunIntakeBar.tsx`
-  - Spatial & Telemetry Inspection: `TrackCorridorMap.tsx`, `SpatialTelemetryCharts.tsx`
-  - Sessions, captured laps, progression and curation: `PracticeWorkspace.tsx` and the Practice components
-  - Diagnosis & Coaching: `AttributionPanel.tsx`, `SegmentScorecardsPanel.tsx`, `HypothesisWorkbench.tsx`, `WeaknessHistoryPanel.tsx`
-  - Operations & AI Debriefs: `WatcherManagerPanel.tsx`, `OverlayPreviewPanel.tsx`, `NarratorCard.tsx`, `NarratorConfigPanel.tsx`
-- **Build Target:** `npm --prefix frontend run build` (`vite.config.ts`) outputs static bundle directly into `src/vektor/web/static/` (`vite` dev proxy forwards `/api` to `http://127.0.0.1:8420`).
+TanStack Query manages API state. Watcher revision and ingest-count changes invalidate relevant data. The backend also watches SQLite's `data_version` when serving projections. Vite proxies development API calls to the backend. The FastAPI CORS allowlist currently contains the local Vite origins on port 5173. [Query hooks](../../frontend/src/api/queries.ts) · [Projection service](../../src/vektor/web/projections.py) · [Vite config](../../frontend/vite.config.ts)

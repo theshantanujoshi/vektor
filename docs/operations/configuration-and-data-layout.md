@@ -1,10 +1,10 @@
-# Configuration & Local Data Layout Reference
+# Configuration and local data
 
-Complete reference for Vektor environment variables, narrator config precedence, and on-disk directories.
+The data directory holds the run library and related application state. Capture files can live outside it.
 
 ---
 
-## 1. Data Directory Resolution (`VEKTOR_HOME`)
+## Data directory resolution (`VEKTOR_HOME`)
 
 Implemented by `default_data_dir()` in [`src/vektor/storage/store.py`](../../src/vektor/storage/store.py):
 
@@ -24,10 +24,11 @@ CLI --data-dir (explicit arg)  >  VEKTOR_HOME (env var, tilde-expanded)  >  ~/.v
 ├── watcher.db                  # Watched folder registry & ingest_receipts
 ├── watcher.lock                # Single-owner process lock (standalone `watch` vs embedded `ui`)
 ├── narrator.db                 # Persisted LLM narration requests, outputs & grounding reports
-├── narrator_prefs.json         # Persisted UI/API narrator endpoint/model settings
+├── narrator_prefs.json         # Narrator endpoint, model and generation settings
 ├── narrator.lock               # Single-owner worker lock (UI worker vs temporary CLI worker)
 ├── overlay_prefs.json          # HUD thresholds (120m/2.5s/25m/2m) & pinned_by_map focus cues
-├── practice.db                 # [M4 Slice 1] deleted_tombstones, pending_deletes, run_curations
+├── pin_generations.db          # Durable pin identity and interrupted preference writes
+├── practice.db                 # Sessions, curation, cohorts, tombstones and recovery checkpoints
 ├── .practice_lifecycle.lock    # [M4 Slice 1] OS byte-0 lock for lifecycle mutations (never unlinked)
 └── .practice_delete_exec.lock  # [M4 Slice 1] OS byte-0 lock for deletion staging (never unlinked)
 ```
@@ -36,7 +37,7 @@ CLI --data-dir (explicit arg)  >  VEKTOR_HOME (env var, tilde-expanded)  >  ~/.v
 
 ---
 
-## 2. Environment Variables
+## Environment variables
 
 ### Core Runtime & BLAS Safety
 | Variable | Default / Effect | Source |
@@ -44,9 +45,9 @@ CLI --data-dir (explicit arg)  >  VEKTOR_HOME (env var, tilde-expanded)  >  ~/.v
 | **`VEKTOR_HOME`** | Unset (`~/.vektor` fallback) | [`store.py`](../../src/vektor/storage/store.py) |
 | **`OPENBLAS_NUM_THREADS`** | Defaults to `"1"` via `os.environ.setdefault(...)` if unset | [`__init__.py`](../../src/vektor/__init__.py) |
 
-Setting `OPENBLAS_NUM_THREADS=1` prevents NumPy/SciPy imports from exhausting Windows virtual commit memory when Trackmania runs concurrently.
+The BLAS default limits the number of worker threads used by NumPy and SciPy.
 
-### M3 Local LLM Narrator (`VEKTOR_LLM_*`)
+### Optional narrator
 
 Resolution precedence (`resolve_narrator_config` in [`src/vektor/narrator/config.py`](../../src/vektor/narrator/config.py)):
 **Pydantic defaults < `narrator_prefs.json` < `VEKTOR_LLM_*` environment variables < explicit CLI/API overrides**.
@@ -64,9 +65,9 @@ Resolution precedence (`resolve_narrator_config` in [`src/vektor/narrator/config
 
 ---
 
-## 3. Overlay Preferences (`overlay_prefs.json`) Defaults
+## Overlay preferences (`overlay_prefs.json`) Defaults
 
-Defined by `OverlayPrefs` in [`src/vektor/overlay/prefs.py`](../../src/vektor/overlay/prefs.py):
+Defaults from [OverlayPrefs](../../src/vektor/overlay/prefs.py)
 - `lookahead_m`: `120.0`
 - `flash_duration_s`: `2.5`
 - `respawn_deviation_m`: `25.0`
@@ -75,7 +76,7 @@ Defined by `OverlayPrefs` in [`src/vektor/overlay/prefs.py`](../../src/vektor/ov
 
 ---
 
-## 4. Openplanet Windows Storage Layout
+## Openplanet storage on Windows
 
 Defined in [`src/vektor/watcher/db.py`](../../src/vektor/watcher/db.py) (`default_openplanet_runs_dir()`):
 
@@ -84,5 +85,5 @@ Defined in [`src/vektor/watcher/db.py`](../../src/vektor/watcher/db.py) (`defaul
 ├── Plugins\vektor\                            # Optional symlink/copy of plugins/openplanet_vektor/
 └── PluginStorage\vektor\
     ├── runs\<map_uid>\<run_id>.jsonl          # Default watcher root directory (recursive)
-    └── briefs\<map_uid>.json                  # Cached last HTTP 200 OverlayBrief
+    └── briefs\<map_uid>.json                  # Native plugin cache of the last successful brief
 ```

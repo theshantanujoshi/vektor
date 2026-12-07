@@ -1,6 +1,6 @@
-# M4 Status & Slice 1 Acceptance Record
+# M4 Slice 1 acceptance record
 
-This is the historical Slice 1 checkpoint. The remaining slices are tracked in [M4 runtime acceptance](../M4_RUNTIME_ACCEPTANCE.md).
+This is the historical Slice 1 checkpoint. For the subsequent implementation and verification, see [M4 runtime acceptance](../M4_RUNTIME_ACCEPTANCE.md).
 
 Baseline commit: `41ec08b40c12c8125f9999d8844d6cbb9a1a4aa6` (`main`, PR [#1](https://github.com/theshantanujoshi/vektor/pull/1))  
 M1–M3 Frozen Baseline: `m3-complete` (`422ac74a` / `2bd5263`)  

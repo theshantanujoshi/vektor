@@ -2,9 +2,9 @@
 
 > For canonical 5-layer domain schemas (`RawObservation` -> `PerformanceAttribution`), TMDojo/TMTAS imports, and non-ML `PublicSourcePolicy` rules, see [Run Ingestion & Canonical Data Model](technical/ingestion-and-schema.md).
 
-## 1. Openplanet 60 Hz Capture JSONL (`main.as` / `datasender.py` → `ingest.py`)
+## Openplanet JSONL
 
-Each captured run is written to:
+Capture files default to this location.
 
 ```text
 %USERPROFILE%\OpenplanetNext\PluginStorage\vektor\runs\<map_uid>\<run_id>.jsonl
@@ -30,9 +30,9 @@ Each captured run is written to:
 
 - When spectating a ghost (`IsSpectatingGhost(app) == true`), `player_id` is `"spectated_ghost"` and `is_spectated_ghost` is `true`, allowing watcher `auto` mode to classify the capture as a comparable reference run.
 
-### Subsequent Lines: 60 Hz Vehicle Samples (`1000.0f / 60.0f` ms cadence)
+### Observation lines
 
-Each observation line records monotonically increasing `t_ms >= 0`:
+Each observation line carries a nonnegative race time in milliseconds. The native plugin targets a 60 Hz cadence. The Data Sender bridge writes received samples with increasing race times. [Native plugin](../plugins/openplanet_vektor/main.as) ? [Data Sender bridge](../src/vektor/overlay/datasender.py)
 
 | Field | Type | Description |
 |---|---|---|
@@ -51,11 +51,11 @@ Each observation line records monotonically increasing `t_ms >= 0`:
 | `fl_surface`..`rr_surface` | `string` | Ground contact material label (`Asphalt`, `Dirt`, `Grass`, `Ice`, `Plastic`, `Wood`, `Air`, etc.) |
 | `ground_contact` | `bool` | `true` when any wheel reports valid surface contact |
 
-Files must end cleanly with a newline (`\n`) and contain at least `2` valid observation samples for readiness ingestion; `< 2` valid sample runs are marked `ignored` rather than `failed`.
+End each record with a newline and include at least two observations. The watcher can retry an incomplete trailing line while a file is settling. A syntactically valid capture with fewer than two samples can receive an `ignored` receipt. [Readiness checks](../src/vektor/watcher/readiness.py)
 
 ---
 
-## 2. M2-C Compiled Overlay Brief (`GET /api/overlay/brief`)
+## Compiled overlay brief (`GET /api/overlay/brief`)
 
 Compiled read-only by [`compile_overlay_brief`](../src/vektor/overlay/compiler.py) (`OverlayBrief`):
 
@@ -65,7 +65,7 @@ Compiled read-only by [`compile_overlay_brief`](../src/vektor/overlay/compiler.p
 - **`cues` (max `3`):** Prioritized active coaching cues (`cue_start_m = max(0, min(onset_s_m, s_start_m) - lookahead_m)`, `short_drill`, and full multi-predicate `predicates` array carrying `live_supported`).
 - **Cached offline copy:** Openplanet stores the last HTTP `200` response at `PluginStorage\vektor\briefs\<map_uid>.json`.
 
-## 3. Additional Supported Input Formats
+## Additional input formats
 
 `load_telemetry_file()` in [`ingest.py`](../src/vektor/adapters/trackmania/ingest.py) also accepts:
 

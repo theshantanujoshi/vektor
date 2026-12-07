@@ -1,8 +1,8 @@
 # CLI Reference
 
-Command reference for the local Vektor workstation.
+Run these commands from the repository root with `uv run vektor`. Append `--help` to inspect a command on your installed version.
 
-Invoke via `uv run vektor ...` or the registered console script `.\.venv\Scripts\vektor.exe ...` (`[project.scripts]` `vektor = "vektor.cli:app"` in [`pyproject.toml`](../../pyproject.toml); `-m vektor` and `-m vektor.cli` have no runnable `__main__` entrypoint). All database-backed commands accept `--data-dir <path>` to override `VEKTOR_HOME` / `~/.vektor`.
+Database-backed commands accept `--data-dir <path>` to override `VEKTOR_HOME` or the default `~/.vektor`. On Windows, you can also invoke the installed entry point at `.\.venv\Scripts\vektor.exe`. [CLI entry point](../../pyproject.toml)
 
 ---
 
@@ -14,7 +14,7 @@ Invoke via `uv run vektor ...` or the registered console script `.\.venv\Scripts
 | **`vektor ingest`** | `vektor ingest <path>` | `--game` (`trackmania_2020`), `--player-id` (`local_player`), `--ref` (`false`), `--map-uid`, `--ruleset`, `--patch`, `--run-id`, `--data-dir` | Parses JSONL/CSV/JSON, enforces Slice 1 tombstones & deletion fence, persists SQLite + NPZ |
 | **`vektor analyze`** | `vektor analyze <run_id>` | `--ref <list[str]>` (repeatable), `--data-dir` | Aligns run against active non-deleting refs, computes bounded deficit/onset attributions and hypotheses |
 | **`vektor verify`** | `vektor verify <hypothesis_id>` | Repeatable `--runs <run_id>` or `--staged` with optional `--only-session <session_id>`, plus `--data-dir` | Evaluates explicit follow-ups or the current practice cohort through the deterministic verdict pipeline |
-| **`vektor history`** | `vektor history` | `--player-id` (`local_player`), `--comparability-key`, `--data-dir` | Summarizes local runs and recurring segment weaknesses |
+| **`vektor history`** | `vektor history` | `--player-id` (`local_player`), `--comparability-key`, `--data-dir` | Lists stored runs and, with a comparability key, recurring attributions. Use progression for practice eligibility |
 | **`vektor fetch-tmx`** | `vektor fetch-tmx <track_id>` | `--replay-id <int>`, `--out-dir <path>`, `--data-dir` | Fetches TMX metadata / optional replay under non-ML `PublicSourcePolicy` |
 
 ---
@@ -25,7 +25,7 @@ Invoke via `uv run vektor ...` or the registered console script `.\.venv\Scripts
 Runs standalone `TelemetryWatcherService` under `<data-dir>/watcher.lock`:
 - `--watch-dir <list[Path]>` (repeatable; otherwise uses default Openplanet `runs/` + configured DB sources)
 - `--role <str>` (`auto` | `player` | `reference`, default `auto`)
-- `--auto-analyze` / `--no-auto-analyze` (default `--no-auto-analyze`; skips pending-deletion reference runs in Slice 1)
+- `--auto-analyze` / `--no-auto-analyze` (default `--no-auto-analyze`; uses eligible reference runs)
 - `--scan-existing` / `--new-only` (default `--scan-existing`)
 - `--recursive` / `--no-recursive` (default `--recursive`)
 - `--once` (run single reconciliation + settle pass and exit)
@@ -38,7 +38,7 @@ Launches FastAPI dashboard + SPA (`src/vektor/web/server.py`):
 - `--port <int>` (default `8420`)
 - `--data-dir <path>`
 - `--open` / `--no-open` (default `--open`)
-- `--reload` (development auto-reload; note reload factory mode uses `VEKTOR_HOME` / `~/.vektor` directly)
+- `--reload` (development auto-reload; the reload factory uses `VEKTOR_HOME` or `~/.vektor` and the app defaults for watcher startup)
 - `--watch` / `--no-watch` (default `--watch`)
 - `--scan-existing` / `--new-only` (default `--scan-existing`)
 
@@ -54,7 +54,7 @@ Launches FastAPI dashboard + SPA (`src/vektor/web/server.py`):
 
 ---
 
-## 4. M3 LLM Narrator Subgroup (`vektor narrate`)
+## 4. Optional narrator (`vektor narrate`)
 
 Shared LLM overrides on `run`, `hypothesis`, and `check`: `--model <str>`, `--base-url <str>`, `--allow-remote`/`--loopback-only`, `--data-dir <path>`.
 
@@ -65,23 +65,39 @@ Shared LLM overrides on `run`, `hypothesis`, and `check`: `--model <str>`, `--ba
 | **`vektor narrate status`** | `[narration_id]`, `--json`, `--data-dir` | Shows specific narration record or recent jobs + `narrator.lock` holder |
 | **`vektor narrate check`** | `--json`, `--data-dir` + shared overrides | Probes `/v1/models` on configured endpoint & reports `EndpointProbeStatus` + privacy guard |
 
-## 5. Practice commands
+## Practice commands
 
-Use `vektor history` or the Practice workspace to find the comparability key. Practice commands emit JSON. Domain errors include a code on stderr.
+Use `vektor history` or the import output to find a comparability key. Practice commands emit JSON. The command-specific `--help` lists available options.
 
-| Command | Workflow |
+| Command | Behavior |
 | --- | --- |
-| `vektor session` | Start, list, rename, close, split, assign runs, or backfill existing runs. Use `start --focus <hypothesis_id>` to focus the new session. |
-| `vektor run` | Exclude or restore a run, change its reference flag, or delete and recover it. `run delete <run_id> --yes` confirms deletion. Add `--delete-source-file` to request cleanup of registered captures. |
-| `vektor tombstone` | List deletion records and restore future ingestion with `restore <tombstone_id> --reason "<reason>"`. |
-| `vektor progression --comparability-key <key>` | Show completed valid player runs, personal bests, and session membership. |
-| `vektor cohort` | Start or continue testing, associate sessions, assign a focus, stage or exclude follow-up runs, and acknowledge interrupted verification. |
+| `vektor session start --comparability-key <key>` | Start a session for `--player-id` (default `local_player`). Use `--title`, `--notes` or `--focus <hypothesis_id>` as needed. The default closes the current open session in that scope. |
+| `vektor session list` | Filter by `--player-id`, `--comparability-key` or `--status` with the value `open` or `closed`. |
+| `vektor session rename <session_id> <title>` and `vektor session close <session_id>` | Rename or close a session. |
+| `vektor session assign <session_id> <run_id>` | Assign a run from the same player and comparison group. |
+| `vektor session split <session_id> --runs <run_id> --title <title>` | Move selected runs to a new session. Repeat `--runs` to select more. |
+| `vektor session backfill --comparability-key <key>` | Group eligible unassigned runs in an imported session. |
+| `vektor progression --comparability-key <key>` | Return eligible times, personal bests and session membership for the selected player. |
+| `vektor run exclude <run_id>` and `vektor run restore <run_id>` | Change practice eligibility while retaining the run. |
+| `vektor run reference <run_id>` | Mark a run as reference. Pass `--no-reference` to change it back. |
+| `vektor run delete <run_id> --yes` | Stage permanent deletion. `--delete-source-file` requests registered-capture cleanup, and `--force` permits cited evidence to be removed. |
+| `vektor run cancel-delete <run_id>` | Attempt rollback while canonical data survives and the checkpoint permits cancellation. |
+| `vektor run resolve-delete <run_id> --action <action> --reason "<reason>"` | Resolve ambiguous deletion. Choose `cancel` or `finalize` after inspecting the stored stage. |
+| `vektor tombstone list` and `vektor tombstone restore <tombstone_id> --reason "<reason>"` | Inspect tombstones or permit future reingestion. Add `--requeue-watcher` for eligible receipts. |
 
-```text
-vektor cohort start <hypothesis_id>
-vektor cohort stage <hypothesis_id> <run_id>
-vektor cohort staged-runs <hypothesis_id>
-vektor verify <hypothesis_id> --staged
-```
+### Hypothesis cohorts
 
-Use `vektor run resolve-delete <run_id> --action finalize|cancel --reason <note>` to resolve an anomalous deletion after inspecting its recorded stage.
+After analysis has created a hypothesis, use the following commands with the IDs from your library.
+
+| Subcommand under `vektor cohort` | Behavior |
+| --- | --- |
+| `show <hypothesis_id>` | Inspect the current checkpoint and verification state. |
+| `start <hypothesis_id>` or `continue <hypothesis_id>` | Start or resume testing. `--session <session_id>` links a session. |
+| `add-session <hypothesis_id> <session_id>` or `remove-session <hypothesis_id> <session_id>` | Change the cohort's session membership. |
+| `focus <hypothesis_id>` | Set the practice focus with `--session <session_id>` and optional `--map-uid <uid>`. |
+| `stage <hypothesis_id> <run_id>` or `exclude <hypothesis_id> <run_id>` | Include or exclude one run for this cohort. |
+| `staged-runs <hypothesis_id>` | Inspect the candidate IDs for verification. |
+| `reset <hypothesis_id> --yes` | Reset an eligible hypothesis and clear staged inputs. |
+| `acknowledge <hypothesis_id>` | Acknowledge a recovered terminal verdict. Use `--note` to record a decision. |
+
+Run `vektor verify <hypothesis_id> --staged` to evaluate the cohort. Use `--only-session <session_id>` to limit verification to one linked session. [Practice CLI implementation](../../src/vektor/practice/cli.py) · [Cohort rules](../technical/practice-lifecycle.md)

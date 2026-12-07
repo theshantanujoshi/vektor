@@ -1,6 +1,6 @@
 # M4 runtime acceptance
 
-The local workspace contains the practice store, session and cohort workflows, staged deletion and recovery, HTTP and CLI commands, and the Practice workstation. The work is based on `de140c37619216bd08898a5f7f56b5ff2191049d`. M1–M3 and M4 Slice 1 retain their recorded acceptance. M4 passed offline and isolated live acceptance in this workspace.
+This record describes the M4 verification run for the practice store, staged deletion, HTTP and CLI workflows, and the Practice workstation. The work started from `de140c37619216bd08898a5f7f56b5ff2191049d`. The live check used the Data Sender recorder with the HUD disabled and covered capture, ingestion and practice operations. The offline checks covered eligible progression and recorded HUD replay.
 
 ## Offline verification
 
@@ -58,4 +58,4 @@ A later attempt on map `kG3Rv5UyAgqu9e05ive6SIOei59` received live driving sampl
 3. Verify curation and progression eligibility. Delete one scratch run, confirm that reimport is blocked, then restore its tombstone and verify watcher reimport.
 4. Record the map UID, capture hashes, watcher outcomes, and practice reports in this record.
 
-The live gate uses completed game telemetry. The browser audit uses isolated synthetic data, including runs eligible for progression.
+The live gate used two completed game captures. The browser checks also exercised synthetic runs eligible for progression and imported copies of the real captures.

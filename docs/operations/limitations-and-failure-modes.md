@@ -1,29 +1,19 @@
-# Known Limitations & Failure Modes
+# Operational limits
 
-Verified operational boundaries on merged `main` (`41ec08b`).
+## Capture and analysis
 
----
+Vektor's adapter targets Trackmania (2020) single-player time trials. The schema has abstractions for other games. Recorded telemetry is required for analysis. Binary `.Replay.Gbx` support extracts header information only. Public benchmark client tests use mocked HTTP. [Ingestion and schema](../technical/ingestion-and-schema.md)
 
-## 1. Platform, Hardware & Concurrency Limits
+The Windows Data Sender bridge and the native Openplanet plugin are separate capture paths. Data Sender writes a finalized file on a detected finish with sufficient samples. The native plugin requires Developer Signature Mode. A live brief requires a reference in the selected map context. The live compiler uses stored reference roles, while practice progression and pipeline analysis apply their own curation checks. [Openplanet setup](../openplanet_setup.md)
 
-- **Windows VRAM Tightness (M3 Live Check):** On a `4,096 MiB` RTX 3050 laptop GPU running Trackmania (2020) alongside `qwen2.5:1.5b` (`Q4_K_M`, `CONTEXT=4096`), concurrent narrator generation left `~200 MiB` free VRAM (`3,763 MiB / 4,096 MiB`; [M3 Runtime Acceptance](../M3_RUNTIME_ACCEPTANCE.md)). Larger models or un-throttled BLAS threads risk OOM. Vektor sets `OPENBLAS_NUM_THREADS=1` by default in [`src/vektor/__init__.py`](../../src/vektor/__init__.py) to limit virtual commit pressure.
-- **C: / System-Drive Temp Exhaustion:** Large pytest runs (default `tmp_path` locations on system volume) or user data captures can exhaust tight OS volumes (`OSError: [Errno 28] No space left on device` / `sqlite3.OperationalError: database or disk is full`). Route `VEKTOR_HOME` and `--basetemp` to a high-free-space drive during testing ([Testing & Acceptance](testing-and-acceptance.md)).
-- **SQLite Single-Writer Lock Contention:** Concurrent multi-process operations contend through WAL `busy_timeout=15000` (`15s`) and `.practice_lifecycle.lock` / `.practice_delete_exec.lock` (`timeout_s=15.0`). Long-running stalls beyond 15s fail cleanly with `TimeoutError` or `sqlite3.OperationalError`.
-- **Small Local Model Repetition:** In M3 runtime checks, `qwen2.5:1.5b` occasionally repeated sentences inside prose summary fields while preserving grounded numeric targets and deterministic verdicts.
+Wall-impact events are inferred from abrupt deceleration. Review those events as telemetry-derived signals. They affect run validity and personal-best progression. Attribution estimates include bounds, alternatives and sample counts. [Trackmania adapter](../../src/vektor/adapters/trackmania/adapter.py) · [Analysis and verification](../technical/pipeline-and-verification.md)
 
----
+## Local resources and workers
 
-## 2. Game Integration & Format Limits
+A model server competes with Trackmania for resources. The M3 live record documents one run on a 4 GiB GPU, and the M4 record describes separate game crashes during capture. Those records apply to the tested machines and settings. Vektor defaults `OPENBLAS_NUM_THREADS` to one when the environment leaves it unset. [M3 runtime record](../M3_RUNTIME_ACCEPTANCE.md) · [M4 runtime record](../M4_RUNTIME_ACCEPTANCE.md)
 
-- **Binary `.Replay.Gbx` Frame Extraction Unsupported:** `inspect_gbx_header()` parses Trackmania container metadata and XML headers only (`telemetry_extraction_supported=False`). Extracting telemetry directly from `.Replay.Gbx` requires a capture source (`main.as`, `Data Sender` live bridge, TMDojo, or TMTAS exports).
-- **Openplanet Signature Mode Split:** Loading [`plugins/openplanet_vektor/`](../../plugins/openplanet_vektor) directly requires Openplanet Developer Signature Mode; $0 Starter Access requires `Data Sender` (`127.0.0.1:28765`, Borderless Windowed Trackmania, optional `MLHook` + `MLFeed: Race Data`).
-- **Trackmania Single-Player Time Trials Only:** Multi-lap endurance modes, multiplayer server lobbies, VOD computer vision, and other games have no adapters implemented yet despite the generic `CanonicalRun` schema.
-- **Public TMX/TMTAS Exchange Network Tests Mocked:** `public_refs.py` test coverage uses `httpx.MockTransport`; upstream exchange API format changes are not caught by offline test runs.
+A standalone watcher and the workstation can share a library. Only one holds the watcher lock. The workstation observes an external watcher and reports `WATCHER_EXTERNAL` for pause, resume and rescan. SQLite writer contention or practice lock contention can time out. [Local storage](../technical/storage-and-consistency.md)
 
----
+## Recovery limits
 
-## 3. Practice lifecycle limits
-
-- Practice recovery depends on cooperating writers using the lifecycle lock. A direct edit to SQLite or the preferences file can leave an operation requiring explicit resolution. [M4 runtime acceptance](../M4_RUNTIME_ACCEPTANCE.md)
-- **Fail-Closed Partial `practice.db`:** If an external tool creates an empty/uninitialized `practice.db` missing `deleted_tombstones`, `pending_deletes`, or `run_curations`, ingestion and analysis fail closed with `TombstoneReadinessError` rather than risking deleted-run resurrection.
-- **Single-Process Lock Ownership Constraints:** While standalone `vektor watch` runs, `vektor ui` switches to `external` observer mode (`409 WATCHER_EXTERNAL` on pause/resume/rescan endpoints).
+Recovery uses application-managed checkpoints and cooperating writers. Direct edits to SQLite or preferences can produce an ambiguous operation requiring operator resolution. Partial, unreadable or inconsistent practice state can block lifecycle operations. Restoring a tombstone enables reimport when a surviving capture is available. [Backup and recovery](deletion-backup-and-recovery.md)
