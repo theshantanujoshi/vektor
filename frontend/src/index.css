@@ -20,7 +20,7 @@
   /* Typography */
   --text-primary: #0f172a;
   --text-secondary: #475467;
-  --text-muted: #667085;
+  --text-muted: #606b7d;
   --text-faint: #596777;
   --text-inverse: #f8fafc;
 
@@ -585,6 +585,10 @@ button {
   animation: vk-pulse 1.6s ease-in-out infinite;
   background-color: var(--bg-subtle);
   border-radius: var(--radius-control);
+}
+
+.vk-skeleton[role="status"] {
+  animation: none;
 }
 
 @keyframes vk-pulse {

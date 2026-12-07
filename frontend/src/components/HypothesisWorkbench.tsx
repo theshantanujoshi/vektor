@@ -220,7 +220,7 @@ export function HypothesisWorkbench({
                       />
                       <span className="truncate">
                         {r.run_id}{" "}
-                        <span className="font-normal opacity-70">
+                        <span className="font-normal text-[var(--text-muted)]">
                           ({(r.total_time_ms / 1000).toFixed(3)}s)
                         </span>
                       </span>
