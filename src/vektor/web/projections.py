@@ -15,12 +15,14 @@ from vektor.alignment.spatial import AlignedTrajectory, align_run_to_track
 from vektor.alignment.track_geometry import TrackGeometry, infer_track_geometry_from_runs
 from vektor.coaching.composer import CoachingReport, compose_coaching_report
 from vektor.core.schema import CanonicalRun, CoachingHypothesis, SegmentOutcome
+from vektor.practice.tombstones import list_excluded_run_ids, list_pending_delete_run_ids
 from vektor.storage.store import LocalRunStore
 from vektor.web.dtos import (
     AlignedSeriesDTO,
     ComparabilityGroupDTO,
     HypothesisViewDTO,
     ReferenceLineDTO,
+    RunCurationStatus,
     RunDetailDTO,
     RunListResponseDTO,
     RunProjectionDTO,
@@ -105,8 +107,16 @@ class ProjectionService:
                     self._observer_conn = None
                     self._last_data_version = None
 
+    def _curations(self) -> dict[str, RunCurationStatus]:
+        statuses: dict[str, RunCurationStatus] = dict.fromkeys(
+            list_excluded_run_ids(self.store.base_dir), "excluded"
+        )
+        statuses.update(dict.fromkeys(list_pending_delete_run_ids(self.store.base_dir), "deleting"))
+        return statuses
+
     def summarize_run(
-        self, run: CanonicalRun, *, has_attributions: bool | None = None
+        self, run: CanonicalRun, *, has_attributions: bool | None = None,
+        curations: dict[str, RunCurationStatus] | None = None,
     ) -> RunSummaryDTO:
         has_attr = (
             has_attributions
@@ -128,6 +138,14 @@ class ProjectionService:
             valid_run=run.outcome.valid_run,
             completed=run.outcome.completed,
             respawn_count=run.outcome.respawn_count,
+            curation_status=(self._curations() if curations is None else curations).get(
+                run.run_id, "active"
+            ),
+            inferred_wall_impact_count=sum(
+                event.event_type == "wall_impact"
+                and event.provenance.source in {"derived", "inferred"}
+                for event in run.events
+            ),
             observation_count=len(run.observations),
             event_count=len(run.events),
             decision_count=len(run.decisions),
@@ -148,7 +166,8 @@ class ProjectionService:
             is_reference=is_reference,
             player_id=player_id,
         )
-        summaries = [self.summarize_run(r) for r in runs]
+        curations = self._curations()
+        summaries = [self.summarize_run(r, curations=curations) for r in runs]
         groups_map: dict[str, dict[str, Any]] = {}
         for r in runs:
             ck = r.context.comparability_key()
@@ -385,7 +404,8 @@ class ProjectionService:
     ) -> WeaknessSummaryDTO:
         self._sync_external_db_changes()
         raw = self.store.get_player_weakness_summary(
-            player_id=player_id, comparability_key=comparability_key
+            player_id=player_id, comparability_key=comparability_key,
+            excluded_run_ids=set(self._curations()),
         )
         items: list[WeaknessItemDTO] = []
         for key, stats in raw.items():
