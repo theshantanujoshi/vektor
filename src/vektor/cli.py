@@ -26,7 +26,6 @@ from vektor.narrator import (
     LocalOpenAIClient,
     NarrationRecord,
     NarratorPrefsStore,
-    NarratorService,
     NarratorStore,
     RemoteEndpointRejectedError,
     RunNotAnalyzedError,
@@ -45,9 +44,19 @@ from vektor.overlay import (
     simulate_overlay_on_run,
 )
 from vektor.pipeline import (
+    RunExcludedError,
     analyze_run_against_references,
     ingest_run,
     verify_hypothesis_on_runs,
+)
+from vektor.practice.cli import register_practice_commands, verify_staged_cli
+from vektor.practice.fingerprint import DeletedRunTombstoneError
+from vektor.practice.narration import PracticeNarratorService
+from vektor.practice.service import PracticeService
+from vektor.practice.tombstones import (
+    RunLifecycleEligibilityError,
+    RunPendingDeletionError,
+    TombstoneReadinessError,
 )
 from vektor.storage.store import LocalRunStore
 from vektor.watcher.db import (
@@ -77,6 +86,7 @@ narrate_app = typer.Typer(
 )
 app.add_typer(overlay_app, name="overlay")
 app.add_typer(narrate_app, name="narrate")
+register_practice_commands(app)
 console = Console()
 
 
@@ -173,15 +183,20 @@ def ingest(
         overrides["ruleset"] = ruleset
     if patch is not None:
         overrides["patch"] = patch
-    run = ingest_run(
-        store,
-        path,
-        game=game,
-        player_id=player_id,
-        is_reference=reference,
-        context_overrides=overrides or None,
-        run_id=run_id,
-    )
+    try:
+        run = ingest_run(
+            store,
+            path,
+            game=game,
+            player_id=player_id,
+            is_reference=reference,
+            context_overrides=overrides or None,
+            run_id=run_id,
+        )
+        PracticeService(base_dir=store.base_dir, run_store=store).record_ingested_run(run.run_id)
+    except (DeletedRunTombstoneError, RunPendingDeletionError, TombstoneReadinessError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
     console.print(
         f"Ingested run [bold]{run.run_id}[/bold] "
         f"(comparability={run.context.comparability_key()}, "
@@ -197,11 +212,15 @@ def analyze(
 ) -> None:
     """Spatially align, attribute deficits, and generate falsifiable coaching hypotheses."""
     store = LocalRunStore(data_dir)
-    report, hypotheses = analyze_run_against_references(
-        store,
-        player_run_id=run_id,
-        reference_run_ids=ref,
-    )
+    try:
+        report, hypotheses = analyze_run_against_references(
+            store,
+            player_run_id=run_id,
+            reference_run_ids=ref,
+        )
+    except (RunExcludedError, RunPendingDeletionError, RunLifecycleEligibilityError) as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1) from exc
     console.print(Panel.fit(report.summary_markdown, title=f"vektor Report: {run_id}"))
     for hyp in hypotheses:
         console.print(f"Created hypothesis [bold]{hyp.hypothesis_id}[/bold] -> {hyp.statement}")
@@ -210,16 +229,35 @@ def analyze(
 @app.command()
 def verify(
     hypothesis_id: Annotated[str, typer.Argument(help="Hypothesis ID to test against new runs.")],
-    runs: Annotated[list[str], typer.Option("--runs", help="Follow-up run ID(s).")],
+    runs: Annotated[list[str] | None, typer.Option("--runs", help="Follow-up run ID(s).")] = None,
     data_dir: Annotated[Path | None, typer.Option(help="Override VEKTOR_HOME directory.")] = None,
+    staged: Annotated[
+        bool, typer.Option("--staged", help="Use the staged practice cohort.")
+    ] = False,
+    only_session: Annotated[
+        str | None, typer.Option(help="Limit staged runs to this session.")
+    ] = None,
 ) -> None:
     """Evaluate follow-up runs to verify behavioral adherence and empirical improvement."""
+    if only_session and not staged:
+        raise typer.BadParameter("--only-session requires --staged.")
+    if staged:
+        if runs:
+            raise typer.BadParameter("Choose either --staged or --runs.")
+        verify_staged_cli(hypothesis_id, data_dir, only_session_id=only_session)
+        return
+    if not runs:
+        raise typer.BadParameter("Provide --runs or --staged.")
     store = LocalRunStore(data_dir)
-    updated = verify_hypothesis_on_runs(
-        store,
-        hypothesis_id=hypothesis_id,
-        followup_run_ids=runs,
-    )
+    try:
+        updated = verify_hypothesis_on_runs(
+            store,
+            hypothesis_id=hypothesis_id,
+            followup_run_ids=runs,
+        )
+    except (RunExcludedError, RunPendingDeletionError, RunLifecycleEligibilityError) as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1) from exc
     console.print(
         f"Hypothesis [bold]{updated.hypothesis_id}[/bold]: "
         f"[bold]{updated.status.value.upper()}[/bold] | {updated.evaluation_summary}"
@@ -393,14 +431,16 @@ def watch(
         )
         raise typer.Exit(code=1)
 
-    service = TelemetryWatcherService(
-        run_store=store,
-        watcher_store=wstore,
-        owner_mode="external",
-        settle_seconds=settle_seconds,
-        scan_existing_default=scan_existing,
-    )
     try:
+        practice = PracticeService(base_dir=store.base_dir, run_store=store, watcher_store=wstore)
+        service = TelemetryWatcherService(
+            run_store=store,
+            watcher_store=wstore,
+            owner_mode="external",
+            settle_seconds=settle_seconds,
+            scan_existing_default=scan_existing,
+            on_ingested=practice.record_ingested_run,
+        )
         if once:
             counts = service.run_once(wait_for_settle=True)
             console.print(
@@ -745,9 +785,9 @@ def overlay_live(
             hud_win.close()
 
 
-def _build_cli_narrator_service(data_dir: Path | None) -> NarratorService:
+def _build_cli_narrator_service(data_dir: Path | None) -> PracticeNarratorService:
     store = LocalRunStore(data_dir)
-    return NarratorService(
+    return PracticeNarratorService(
         run_store=store,
         narrator_store=NarratorStore(store.base_dir),
         prefs_store=NarratorPrefsStore(store.base_dir),
@@ -826,7 +866,10 @@ def _run_narrate_target(
             overrides=overrides,
             timeout_s=timeout,
         )
-    except (KeyError, RunNotAnalyzedError, RemoteEndpointRejectedError, TimeoutError) as exc:
+    except (
+        KeyError, RunNotAnalyzedError, RemoteEndpointRejectedError, TimeoutError,
+        RunExcludedError, RunPendingDeletionError, RunLifecycleEligibilityError,
+    ) as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(code=1) from exc
     _emit_narration_result(rec, json_output=json_output)
