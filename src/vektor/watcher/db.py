@@ -6,12 +6,14 @@ import hashlib
 import json
 import sqlite3
 import time
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import closing, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict
 
 WatchRole = Literal["auto", "player", "reference"]
 ReceiptStatus = Literal["pending_settle", "ingested", "duplicate", "failed", "ignored"]
@@ -103,6 +105,103 @@ class IngestReceiptRecord:
     source_missing: bool
     first_seen_at: str
     updated_at: str
+
+
+class PriorWatcherReceiptState(BaseModel):
+    """The mutable columns captured before a receipt is marked for deletion."""
+
+    model_config = ConfigDict(frozen=True, from_attributes=True)
+
+    source_path: str
+    source_id: str
+    status: ReceiptStatus
+    file_size: int | None = None
+    mtime_ns: int | None = None
+    content_sha256: str | None = None
+    run_id: str | None = None
+    duplicate_of_path: str | None = None
+    is_reference: bool | None = None
+    analysis_status: AnalysisStatus
+    attempt_count: int = 0
+    next_retry_at: float = 0.0
+    last_error: str | None = None
+    source_missing: bool = False
+    updated_at: str | None = None
+
+    @classmethod
+    def from_receipt(cls, receipt: IngestReceiptRecord) -> PriorWatcherReceiptState:
+        return cls.model_validate(receipt)
+
+    def matches(self, receipt: IngestReceiptRecord | None) -> bool:
+        if receipt is None:
+            return False
+        actual = self.from_receipt(receipt)
+        if self.updated_at is None:
+            # Legacy snapshots captured the other mutable fields without a timestamp.
+            actual = actual.model_copy(update={"updated_at": None})
+        return self == actual
+
+
+class Stage1ReceiptMarker(BaseModel):
+    """The observed state of an ignored receipt and its committed batch revision."""
+
+    model_config = ConfigDict(frozen=True)
+
+    source_path: str
+    status: Literal["ignored"] = "ignored"
+    last_error: Literal["deleted_by_operator"] = "deleted_by_operator"
+    updated_at: str
+    stage1_watcher_revision: int | None
+    file_size: int | None = None
+    mtime_ns: int | None = None
+    content_sha256: str | None = None
+    run_id: str | None = None
+    source_missing: bool = False
+
+    @classmethod
+    def from_receipt(
+        cls, receipt: IngestReceiptRecord, *, stage1_watcher_revision: int | None
+    ) -> Stage1ReceiptMarker:
+        if receipt.status != "ignored" or receipt.last_error != "deleted_by_operator":
+            raise ValueError("Stage 1 markers require an operator-deleted receipt")
+        return cls(
+            source_path=receipt.source_path,
+            updated_at=receipt.updated_at,
+            stage1_watcher_revision=stage1_watcher_revision,
+            file_size=receipt.file_size,
+            mtime_ns=receipt.mtime_ns,
+            content_sha256=receipt.content_sha256,
+            run_id=receipt.run_id,
+            source_missing=receipt.source_missing,
+        )
+
+
+@dataclass(frozen=True)
+class WatcherReceiptConflict:
+    """Evidence read inside a rejected batch transaction."""
+
+    source_path: str
+    actual: IngestReceiptRecord | None
+    detail: str
+    expected_stage1_revision: int | None = None
+    actual_watcher_revision: int | None = None
+    expected_stage1_updated_at: str | None = None
+
+
+@dataclass(frozen=True)
+class Stage1WatcherResult:
+    committed: bool
+    revision: int
+    markers: tuple[Stage1ReceiptMarker, ...] = ()
+    conflicts: tuple[WatcherReceiptConflict, ...] = ()
+
+
+@dataclass(frozen=True)
+class WatcherBatchRestoreResult:
+    committed: bool
+    revision: int
+    restored_paths: tuple[str, ...] = ()
+    conflicts: tuple[WatcherReceiptConflict, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -216,12 +315,15 @@ class WatcherStore:
             )
 
     @staticmethod
-    def _bump_revision(conn: sqlite3.Connection) -> int:
+    def _read_revision(conn: sqlite3.Connection) -> int:
         row = conn.execute(
             "SELECT value_json FROM watcher_meta WHERE key = 'revision'"
         ).fetchone()
-        current = int(json.loads(row["value_json"])) if row is not None else 0
-        nxt = current + 1
+        return int(json.loads(row["value_json"])) if row is not None else 0
+
+    @staticmethod
+    def _bump_revision(conn: sqlite3.Connection) -> int:
+        nxt = WatcherStore._read_revision(conn) + 1
         conn.execute(
             """
             INSERT INTO watcher_meta (key, value_json, updated_at)
@@ -470,13 +572,18 @@ class WatcherStore:
     # ------------------------------------------------------------------
     # Ingestion Receipts
     # ------------------------------------------------------------------
+    def _read_receipt(
+        self, conn: sqlite3.Connection, source_path: str
+    ) -> IngestReceiptRecord | None:
+        row = conn.execute(
+            "SELECT * FROM ingest_receipts WHERE source_path = ?", (source_path,)
+        ).fetchone()
+        return self._row_to_receipt(row) if row is not None else None
+
     def get_receipt(self, source_path: Path | str) -> IngestReceiptRecord | None:
         key = normalize_path_str(source_path)
         with self._connect() as conn:
-            row = conn.execute(
-                "SELECT * FROM ingest_receipts WHERE source_path = ?", (key,)
-            ).fetchone()
-        return self._row_to_receipt(row) if row is not None else None
+            return self._read_receipt(conn, key)
 
     def find_ingested_by_sha256(
         self, content_sha256: str, *, exclude_path: str | None = None
@@ -696,6 +803,173 @@ class WatcherStore:
                     self._bump_revision(conn)
         return paths
 
+    @contextmanager
+    def _receipt_batch_transaction(self) -> Iterator[sqlite3.Connection]:
+        with closing(
+            sqlite3.connect(
+                self.db_path, timeout=self.busy_timeout_ms / 1000.0, isolation_level=None
+            )
+        ) as conn:
+            conn.row_factory = sqlite3.Row
+            conn.execute(f"PRAGMA busy_timeout = {self.busy_timeout_ms}")
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                yield conn
+            finally:
+                if conn.in_transaction:
+                    conn.execute("ROLLBACK")
+
+    def mark_receipts_ignored_snapshot(
+        self, expected_priors: Sequence[PriorWatcherReceiptState]
+    ) -> Stage1WatcherResult:
+        """Mark the captured receipts only if the full batch still matches Stage 0."""
+        priors = tuple(expected_priors)
+        if not priors:
+            return Stage1WatcherResult(committed=True, revision=self.get_revision())
+
+        with self._receipt_batch_transaction() as conn:
+            revision = self._read_revision(conn)
+            conflicts: list[WatcherReceiptConflict] = []
+            matched: list[IngestReceiptRecord] = []
+            seen: set[str] = set()
+            for prior in priors:
+                actual = self._read_receipt(conn, prior.source_path)
+                if prior.source_path in seen:
+                    detail = "Duplicate receipt path in Stage 1 batch"
+                elif actual is None:
+                    detail = "Receipt is missing"
+                elif not prior.matches(actual):
+                    detail = "Receipt differs from the Stage 0 snapshot"
+                else:
+                    matched.append(actual)
+                    seen.add(prior.source_path)
+                    continue
+                conflicts.append(
+                    WatcherReceiptConflict(
+                        source_path=prior.source_path,
+                        actual=actual,
+                        detail=detail,
+                        actual_watcher_revision=revision,
+                    )
+                )
+            if conflicts:
+                return Stage1WatcherResult(
+                    committed=False, revision=revision, conflicts=tuple(conflicts)
+                )
+
+            now = utc_now_iso()
+            conn.executemany(
+                """
+                UPDATE ingest_receipts
+                SET status = 'ignored', last_error = 'deleted_by_operator', updated_at = ?
+                WHERE source_path = ?
+                """,
+                ((now, receipt.source_path) for receipt in matched),
+            )
+            revision = self._bump_revision(conn)
+            markers = tuple(
+                Stage1ReceiptMarker.from_receipt(
+                    replace(
+                        receipt, status="ignored", last_error="deleted_by_operator", updated_at=now
+                    ),
+                    stage1_watcher_revision=revision,
+                )
+                for receipt in matched
+            )
+            conn.execute("COMMIT")
+        return Stage1WatcherResult(committed=True, revision=revision, markers=markers)
+
+    def restore_receipts_batch_if_unchanged(
+        self, items: Sequence[tuple[PriorWatcherReceiptState, Stage1ReceiptMarker]]
+    ) -> WatcherBatchRestoreResult:
+        """Restore the captured columns if every receipt and the batch revision still match."""
+        batch = tuple(items)
+        if not batch:
+            return WatcherBatchRestoreResult(committed=True, revision=self.get_revision())
+
+        with self._receipt_batch_transaction() as conn:
+            revision = self._read_revision(conn)
+            conflicts: list[WatcherReceiptConflict] = []
+            seen: set[str] = set()
+            for prior, marker in batch:
+                actual = self._read_receipt(conn, prior.source_path)
+                expected = prior.model_copy(
+                    update={
+                        "status": marker.status,
+                        "last_error": marker.last_error,
+                        "updated_at": marker.updated_at,
+                    }
+                )
+                if prior.source_path in seen:
+                    detail = "Duplicate receipt path in restoration batch"
+                elif prior.source_path != marker.source_path:
+                    detail = "Receipt path differs from the Stage 1 marker"
+                elif marker.stage1_watcher_revision is None:
+                    detail = "Stage 1 marker has no proven watcher revision"
+                elif marker.stage1_watcher_revision != revision:
+                    detail = "Watcher revision changed since Stage 1"
+                elif actual is None:
+                    detail = "Receipt is missing"
+                elif not expected.matches(actual) or marker != Stage1ReceiptMarker.from_receipt(
+                    actual, stage1_watcher_revision=revision
+                ):
+                    detail = "Receipt differs from the Stage 1 state"
+                else:
+                    seen.add(prior.source_path)
+                    continue
+                conflicts.append(
+                    WatcherReceiptConflict(
+                        source_path=prior.source_path,
+                        actual=actual,
+                        detail=detail,
+                        expected_stage1_revision=marker.stage1_watcher_revision,
+                        actual_watcher_revision=revision,
+                        expected_stage1_updated_at=marker.updated_at,
+                    )
+                )
+            if conflicts:
+                return WatcherBatchRestoreResult(
+                    committed=False, revision=revision, conflicts=tuple(conflicts)
+                )
+
+            now = utc_now_iso()
+            conn.executemany(
+                """
+                UPDATE ingest_receipts SET source_id = ?, status = ?, file_size = ?,
+                    mtime_ns = ?, content_sha256 = ?, run_id = ?, duplicate_of_path = ?,
+                    is_reference = ?, analysis_status = ?, attempt_count = ?, next_retry_at = ?,
+                    last_error = ?, source_missing = ?, updated_at = ?
+                WHERE source_path = ?
+                """,
+                (
+                    (
+                        prior.source_id,
+                        prior.status,
+                        prior.file_size,
+                        prior.mtime_ns,
+                        prior.content_sha256,
+                        prior.run_id,
+                        prior.duplicate_of_path,
+                        prior.is_reference,
+                        prior.analysis_status,
+                        prior.attempt_count,
+                        prior.next_retry_at,
+                        prior.last_error,
+                        prior.source_missing,
+                        now,
+                        prior.source_path,
+                    )
+                    for prior, _ in batch
+                ),
+            )
+            revision = self._bump_revision(conn)
+            conn.execute("COMMIT")
+        return WatcherBatchRestoreResult(
+            committed=True,
+            revision=revision,
+            restored_paths=tuple(prior.source_path for prior, _ in batch),
+        )
+
     def reset_deleted_receipts_by_run_ids(self, run_ids: Iterable[str]) -> list[str]:
         """Requeue present deleted receipts back to pending_settle when explicitly requested."""
         clean_ids = [str(rid) for rid in dict.fromkeys(run_ids) if rid]
@@ -783,12 +1057,38 @@ class WatcherStore:
     # ------------------------------------------------------------------
     # Runtime State & Revision Tracking
     # ------------------------------------------------------------------
+    def requeue_deleted_receipts_at_paths(
+        self, run_id: str, source_paths: Iterable[str]
+    ) -> tuple[str, ...]:
+        """Requeue receipts for verified captures belonging to the restored run."""
+        paths = tuple(dict.fromkeys(normalize_path_str(path) for path in source_paths))
+        if not paths:
+            return ()
+        now = utc_now_iso()
+        with self._receipt_batch_transaction() as conn:
+            requeued: list[str] = []
+            for path in paths:
+                cursor = conn.execute(
+                    """
+                    UPDATE ingest_receipts
+                    SET status = 'pending_settle', file_size = NULL, mtime_ns = NULL,
+                        attempt_count = 0, next_retry_at = 0.0, last_error = NULL,
+                        source_missing = 0, updated_at = ?
+                    WHERE source_path = ? AND run_id = ?
+                        AND status = 'ignored' AND last_error = 'deleted_by_operator'
+                    """,
+                    (now, path, run_id),
+                )
+                if cursor.rowcount:
+                    requeued.append(path)
+            if requeued:
+                self._bump_revision(conn)
+            conn.execute("COMMIT")
+        return tuple(requeued)
+
     def get_revision(self) -> int:
         with self._connect() as conn:
-            row = conn.execute(
-                "SELECT value_json FROM watcher_meta WHERE key = 'revision'"
-            ).fetchone()
-        return int(json.loads(row["value_json"])) if row is not None else 0
+            return self._read_revision(conn)
 
     def get_runtime_state(self) -> WatcherRuntimeState:
         with self._connect() as conn:
