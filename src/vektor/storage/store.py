@@ -191,7 +191,7 @@ class LocalRunStore:
     """Self-contained SQLite + NPZ repository for player history, references, and hypotheses."""
 
     def __init__(self, base_dir: Path | None = None) -> None:
-        self.base_dir = Path(base_dir) if base_dir is not None else default_data_dir()
+        self.base_dir = (Path(base_dir) if base_dir is not None else default_data_dir()).resolve()
         self.obs_dir = self.base_dir / "observations"
         self.base_dir.mkdir(parents=True, exist_ok=True)
         self.obs_dir.mkdir(parents=True, exist_ok=True)
@@ -582,6 +582,14 @@ class LocalRunStore:
                         json.dumps(payload),
                     ),
                 )
+
+    def snapshot_reference_ids(self, snapshot_id: str) -> list[str]:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT reference_run_ids_json FROM track_snapshots WHERE snapshot_id = ?",
+                (snapshot_id,),
+            ).fetchone()
+        return json.loads(row[0]) if row else []
 
     def load_track_snapshot(
         self, snapshot_id: str
