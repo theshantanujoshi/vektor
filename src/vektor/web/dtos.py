@@ -105,6 +105,9 @@ class HealthDTO(BaseModel):
     supported_games: list[str]
 
 
+RunCurationStatus = Literal["active", "excluded", "deleting"]
+
+
 class RunSummaryDTO(BaseModel):
     """Compact run summary for sidebar listings and intake responses."""
 
@@ -124,6 +127,8 @@ class RunSummaryDTO(BaseModel):
     valid_run: bool
     completed: bool
     respawn_count: int
+    curation_status: RunCurationStatus = "active"
+    inferred_wall_impact_count: int = 0
     observation_count: int
     event_count: int
     decision_count: int
