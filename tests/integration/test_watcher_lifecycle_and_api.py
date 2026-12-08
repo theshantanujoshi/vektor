@@ -204,6 +204,12 @@ def test_external_watcher_process_lock_and_data_version_invalidation(tmp_path: P
     try:
         assert proc.stdout is not None
         ready_line = proc.stdout.readline().strip()
+        if not ready_line:
+            proc.wait(timeout=5)
+            assert proc.stderr is not None
+            raise AssertionError(
+                f"Watcher lock holder exited before readiness: {proc.stderr.read()}"
+            )
         assert ready_line.startswith("LOCKED:")
         child_pid = int(ready_line.split(":", 1)[1])
 
