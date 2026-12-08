@@ -2,27 +2,40 @@
 
 from __future__ import annotations
 
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
 import httpx
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from vektor.narrator import (
     LocalOpenAIClient,
     NarratorLock,
     NarratorPrefsStore,
-    NarratorService,
     NarratorStore,
     NarratorWorkerService,
 )
 from vektor.overlay.prefs import OverlayPrefsStore
+from vektor.pipeline import RunExcludedError
+from vektor.practice.fingerprint import DeletedRunTombstoneError
+from vektor.practice.generations import DurablePinGenerationStore
+from vektor.practice.narration import PracticeNarratorService
+from vektor.practice.pins import SynchronizedOverlayPinClearExecutor
+from vektor.practice.service import PracticeService
+from vektor.practice.tombstones import (
+    RunLifecycleEligibilityError,
+    RunPendingDeletionError,
+    TombstoneReadinessError,
+)
 from vektor.storage.store import LocalRunStore
 from vektor.watcher.db import (
     WatcherStore,
@@ -32,11 +45,13 @@ from vektor.watcher.db import (
 from vektor.watcher.locking import WatcherLock
 from vektor.watcher.service import TelemetryWatcherService
 from vektor.web.dtos import ErrorDetail, ErrorEnvelope
+from vektor.web.practice_routes import create_practice_router
 from vektor.web.projections import ProjectionService
 from vektor.web.routes import ApiError, build_api_router
 
 _DEFAULT_STATIC_DIR = Path(__file__).resolve().parent / "static"
 _DEFAULT_MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+logger = logging.getLogger(__name__)
 
 
 def create_app(
@@ -65,6 +80,24 @@ def create_app(
     watcher_lock = WatcherLock(resolved_store.base_dir / "watcher.lock", mode="embedded")
     overlay_prefs = OverlayPrefsStore(resolved_store.base_dir)
     projections = ProjectionService(resolved_store)
+    pin_generations = DurablePinGenerationStore(resolved_store.base_dir, prefs_store=overlay_prefs)
+    pin_executor = SynchronizedOverlayPinClearExecutor(
+        resolved_store.base_dir, prefs_store=overlay_prefs, pin_generation_provider=pin_generations,
+        all_pin_writers_lifecycle_locked=True,
+    )
+    try:
+        practice_service = PracticeService(
+            base_dir=resolved_store.base_dir, run_store=resolved_store, watcher_store=watcher_store,
+            pin_clear_executor=pin_executor, on_store_mutated=projections.invalidate,
+        )
+    except TombstoneReadinessError as exc:
+        logger.warning("Practice service is unavailable: %s", exc)
+        practice_service = None
+
+    def on_ingested(run_id: str) -> None:
+        projections.invalidate()
+        if practice_service is not None:
+            practice_service.record_ingested_run(run_id)
 
     narrator_prefs = NarratorPrefsStore(resolved_store.base_dir)
     narrator_store = NarratorStore(resolved_store.base_dir)
@@ -77,7 +110,7 @@ def create_app(
         client=narrator_client,
         lock=narrator_lock,
     )
-    narrator_service = NarratorService(
+    narrator_service = PracticeNarratorService(
         run_store=resolved_store,
         narrator_store=narrator_store,
         prefs_store=narrator_prefs,
@@ -88,6 +121,10 @@ def create_app(
     @asynccontextmanager
     async def lifespan(fastapi_app: FastAPI):
         service: TelemetryWatcherService | None = None
+        if practice_service is not None:
+            recovery = await run_in_threadpool(practice_service.reconcile)
+            for detail in recovery.errors:
+                logger.warning("Practice recovery: %s", detail)
         if enable_watcher:
             watcher_store.ensure_openplanet_default_source(resolved_op_default)
             if watcher_lock.acquire():
@@ -97,7 +134,7 @@ def create_app(
                     owner_mode="embedded",
                     settle_seconds=watcher_settle_seconds,
                     scan_existing_default=watcher_scan_existing,
-                    on_ingested=lambda _rid: projections.invalidate(),
+                    on_ingested=on_ingested,
                 )
                 service.start()
                 fastapi_app.state.watcher_service = service
@@ -131,6 +168,9 @@ def create_app(
     app.state.enable_watcher = enable_watcher
     app.state.openplanet_default_dir = resolved_op_default
     app.state.overlay_prefs = overlay_prefs
+    app.state.pin_generations = pin_generations
+    app.state.practice_service = practice_service
+    app.state.on_ingested = on_ingested
     app.state.narrator_service = narrator_service
     app.state.narrator_worker = narrator_worker
     app.state.enable_narrator = enable_narrator
@@ -162,10 +202,31 @@ def create_app(
             error=ErrorDetail(
                 code="VALIDATION_ERROR",
                 message="Request validation failed.",
-                details={"errors": [dict(err) for err in exc.errors()]},
+                details={"errors": jsonable_encoder(exc.errors())},
             )
         )
         return JSONResponse(status_code=422, content=payload.model_dump(mode="json"))
+
+    @app.exception_handler(RunExcludedError)
+    @app.exception_handler(RunPendingDeletionError)
+    @app.exception_handler(RunLifecycleEligibilityError)
+    @app.exception_handler(DeletedRunTombstoneError)
+    @app.exception_handler(TombstoneReadinessError)
+    async def _lifecycle_error_handler(request: Request, exc: Exception) -> JSONResponse:
+        if isinstance(exc, RunExcludedError):
+            error = ApiError(409, "RUN_EXCLUDED", str(exc), {"run_ids": [exc.run_id]})
+        elif isinstance(exc, RunPendingDeletionError):
+            error = ApiError(409, "RUN_PENDING_DELETION", str(exc), {"run_ids": exc.run_ids})
+        elif isinstance(exc, RunLifecycleEligibilityError):
+            error = ApiError(409, "LIFECYCLE_STATE_CHANGED", str(exc), {"run_ids": exc.run_ids})
+        elif isinstance(exc, DeletedRunTombstoneError):
+            error = ApiError(
+                409, "RUN_TOMBSTONED", str(exc),
+                {"tombstone_id": exc.tombstone_id, "matched_by": exc.matched_by},
+            )
+        else:
+            error = ApiError(503, "PRACTICE_STORE_UNREADY", str(exc))
+        return await _api_error_handler(request, error)
 
     @app.exception_handler(StarletteHTTPException)
     async def _http_error_handler(
@@ -180,6 +241,7 @@ def create_app(
         return JSONResponse(status_code=exc.status_code, content=payload.model_dump(mode="json"))
 
     app.include_router(build_api_router())
+    app.include_router(create_practice_router(practice_service))
 
     # Catch unknown /api/* routes before SPA fallback so API misses always return JSON 404.
     @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
