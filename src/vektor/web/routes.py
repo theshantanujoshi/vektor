@@ -37,6 +37,20 @@ from vektor.pipeline import (
     ingest_run,
     verify_hypothesis_on_runs,
 )
+from vektor.practice.fingerprint import DeletedRunTombstoneError
+from vektor.practice.narration import (
+    assert_practice_runs_eligible,
+    check_narration_target,
+    hypothesis_citations,
+)
+from vektor.practice.tombstones import (
+    RunPendingDeletionError,
+    TombstoneReadinessError,
+    check_ingestion_tombstone,
+    lifecycle_operation_lock,
+    list_excluded_run_ids,
+    list_pending_delete_run_ids,
+)
 from vektor.storage.store import LocalRunStore
 from vektor.watcher.db import (
     WatcherStore,
@@ -326,6 +340,8 @@ def build_api_router() -> APIRouter:
                 )
             except KeyError as exc:
                 raise ApiError(400, "UNSUPPORTED_GAME", str(exc)) from exc
+            except (DeletedRunTombstoneError, RunPendingDeletionError, TombstoneReadinessError):
+                raise
             except Exception as exc:
                 raise ApiError(
                     400,
@@ -333,7 +349,7 @@ def build_api_router() -> APIRouter:
                     f"Could not parse telemetry file '{filename}': {exc}",
                 ) from exc
 
-        proj.invalidate()
+        request.app.state.on_ingested(saved.run_id)
         return proj.summarize_run(saved, has_attributions=False)
 
     @router.post("/runs/synthetic-seed", status_code=201, response_model=SyntheticSeedResponseDTO)
@@ -404,9 +420,18 @@ def build_api_router() -> APIRouter:
         else:
             raise ApiError(400, "UNKNOWN_SCENARIO", f"Unsupported scenario: {scenario}")
 
-        for run in created:
-            store.save_run(run)
-        proj.invalidate()
+        with lifecycle_operation_lock(store.base_dir):
+            for run in created:
+                match = check_ingestion_tombstone(store.base_dir, run, None)
+                if match is not None:
+                    raise DeletedRunTombstoneError(
+                        tombstone_id=match.tombstone_id, run_id=run.run_id,
+                        comparability_key=match.comparability_key, matched_by=match.matched_by,
+                        reason=match.reason,
+                    )
+            for run in created:
+                store.save_run(run)
+                request.app.state.on_ingested(run.run_id)
 
         comp_key = created[0].context.comparability_key()
         return SyntheticSeedResponseDTO(
@@ -433,6 +458,7 @@ def build_api_router() -> APIRouter:
         store = _get_store(request)
         proj = _get_projections(request)
         ref_ids = body.reference_run_ids if body else None
+        assert_practice_runs_eligible(store.base_dir, [run_id, *(ref_ids or [])])
         try:
             player_run = store.load_run(run_id)
         except KeyError as exc:
@@ -704,41 +730,45 @@ def build_api_router() -> APIRouter:
         body: OverlayPinRequestDTO,
     ) -> OverlayPrefs:
         store = _get_store(request)
-        prefs_store = _get_overlay_prefs(request)
-        if body.clear:
-            return prefs_store.clear_pin(body.map_uid)
-        if not body.comparability_key:
-            raise ApiError(
-                422,
-                "OVERLAY_PIN_INVALID",
-                "comparability_key is required unless clear=true.",
-            )
-        runs = store.list_runs(comparability_key=body.comparability_key)
-        matching = [r for r in runs if r.context.map_or_seed == body.map_uid]
-        if not matching:
-            raise ApiError(
-                404,
-                "OVERLAY_CONTEXT_NOT_FOUND",
-                f"No runs match map '{body.map_uid}' "
-                f"under comparability '{body.comparability_key}'.",
-            )
-        if body.hypothesis_id is not None:
-            try:
-                hyp = store.load_hypothesis(body.hypothesis_id)
-            except KeyError as exc:
-                raise ApiError(404, "HYPOTHESIS_NOT_FOUND", str(exc)) from exc
-            if hyp.comparability_key != body.comparability_key:
+        generations = request.app.state.pin_generations
+        with lifecycle_operation_lock(store.base_dir):
+            if body.clear:
+                return generations.clear_pin(body.map_uid)
+            if not body.comparability_key:
                 raise ApiError(
-                    422,
-                    "OVERLAY_PIN_INVALID",
-                    f"Hypothesis '{body.hypothesis_id}' belongs to "
-                    f"'{hyp.comparability_key}', not '{body.comparability_key}'.",
+                    422, "OVERLAY_PIN_INVALID", "comparability_key is required unless clear=true.",
                 )
-        return prefs_store.pin_map(
-            body.map_uid,
-            comparability_key=body.comparability_key,
-            hypothesis_id=body.hypothesis_id,
-        )
+            runs = store.list_runs(comparability_key=body.comparability_key)
+            matching = [r.run_id for r in runs if r.context.map_or_seed == body.map_uid]
+            if not matching:
+                raise ApiError(
+                    404, "OVERLAY_CONTEXT_NOT_FOUND",
+                    f"No runs match map '{body.map_uid}' "
+                    f"under comparability '{body.comparability_key}'.",
+                )
+            hidden = (
+                list_excluded_run_ids(store.base_dir) | list_pending_delete_run_ids(store.base_dir)
+            )
+            if all(run_id in hidden for run_id in matching):
+                assert_practice_runs_eligible(store.base_dir, matching)
+            if body.hypothesis_id is not None:
+                try:
+                    hyp = store.load_hypothesis(body.hypothesis_id)
+                except KeyError as exc:
+                    raise ApiError(404, "HYPOTHESIS_NOT_FOUND", str(exc)) from exc
+                if hyp.comparability_key != body.comparability_key:
+                    raise ApiError(
+                        422, "OVERLAY_PIN_INVALID",
+                        f"Hypothesis '{body.hypothesis_id}' belongs to "
+                        f"'{hyp.comparability_key}', not '{body.comparability_key}'.",
+                    )
+                assert_practice_runs_eligible(
+                    store.base_dir, [*hyp.baseline_run_ids, *hyp.followup_run_ids],
+                )
+            return generations.pin_map(
+                body.map_uid, comparability_key=body.comparability_key,
+                hypothesis_id=body.hypothesis_id,
+            )
 
     @router.get("/overlay/preview/{run_id}", response_model=OverlayPreviewDTO)
     def get_overlay_preview(
@@ -749,6 +779,7 @@ def build_api_router() -> APIRouter:
     ) -> OverlayPreviewDTO:
         store = _get_store(request)
         prefs_store = _get_overlay_prefs(request)
+        assert_practice_runs_eligible(store.base_dir, [run_id])
         try:
             run = store.load_run(run_id)
         except KeyError as exc:
@@ -769,6 +800,10 @@ def build_api_router() -> APIRouter:
             raise ApiError(409, "NO_COMPARABLE_REFERENCES", str(exc)) from exc
         except OverlayValidationError as exc:
             raise ApiError(422, "OVERLAY_COMPARABILITY_MISMATCH", str(exc)) from exc
+        for cue_id in {cue.hypothesis_id for cue in brief.cues}:
+            assert_practice_runs_eligible(
+                store.base_dir, sorted(hypothesis_citations(store, store.load_hypothesis(cue_id)))
+            )
         frames = simulate_overlay_on_run(brief, run)
         return OverlayPreviewDTO(run_id=run_id, brief=brief, frames=frames)
 
@@ -823,7 +858,7 @@ def build_api_router() -> APIRouter:
     def list_run_narrations(request: Request, run_id: str) -> list[NarrationRecord]:
         store = _get_store(request)
         try:
-            store.load_run(run_id)
+            check_narration_target(store, "run_debrief", run_id)
         except KeyError as exc:
             raise ApiError(404, "RUN_NOT_FOUND", str(exc)) from exc
         return _get_narrator(request).list_narrations("run_debrief", run_id)
@@ -859,7 +894,7 @@ def build_api_router() -> APIRouter:
     ) -> list[NarrationRecord]:
         store = _get_store(request)
         try:
-            store.load_hypothesis(hypothesis_id)
+            check_narration_target(store, "hypothesis_verify", hypothesis_id)
         except KeyError as exc:
             raise ApiError(404, "HYPOTHESIS_NOT_FOUND", str(exc)) from exc
         return _get_narrator(request).list_narrations("hypothesis_verify", hypothesis_id)
