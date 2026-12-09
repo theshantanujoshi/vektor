@@ -134,7 +134,7 @@ export function OverlayPreviewPanel({
   const latBarPct = Math.max(0, Math.min(100, 50 + (latOffset / 5.0) * 50));
   const farOffLine = frame?.lateral_offset_vs_line_m !== null &&
     frame?.lateral_offset_vs_line_m !== undefined &&
-    Math.abs(latOffset) > 2.5;
+    Math.abs(latOffset) > 3.5;
   const deltaT = formatDeltaMs(frame?.delta_ms ?? null);
   const deltaV = formatDeltaKmh(frame?.delta_speed_kmh ?? null);
   const modeTag = frame?.mode ?? "idle";
@@ -150,11 +150,9 @@ export function OverlayPreviewPanel({
     >
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
         <div className="min-w-0">
-          <span className="vk-eyebrow">In-game HUD</span>
-          <h2 className="vk-card-title mt-1">Overlay HUD preview &amp; pinning</h2>
+          <h2 className="vk-card-title">Recorded HUD preview</h2>
           <p className="vk-card-subtitle max-w-2xl">
-            Pin a focus hypothesis for Openplanet and replay the deterministic HUD frame by
-            frame. Cues never verify or mutate M1 hypotheses.
+            Replay cues from this capture. Pin a hypothesis to use it during your next drive.
           </p>
         </div>
 
@@ -180,7 +178,7 @@ export function OverlayPreviewPanel({
           role="status"
           className="mt-4 rounded-[var(--radius-control)] border border-dashed border-[var(--border-strong)] bg-[var(--bg-well)] px-4 py-8 text-center text-[11.5px] text-[var(--text-secondary)]"
         >
-          Select a run to inspect its compiled Openplanet brief, pin focus cues, or replay live
+          Select a run to inspect its compiled Openplanet brief, pin focus cues, or replay recorded
           HUD feedback.
         </div>
       ) : (
@@ -323,7 +321,7 @@ export function OverlayPreviewPanel({
 
             <div
               data-testid="overlay-hud-widget"
-              className="min-w-0 overflow-hidden rounded-[var(--radius-control)] border border-[#3a4774] bg-[#0f1420] text-[#f8fafc] shadow-[0_10px_28px_rgba(15,23,42,0.28)]"
+              className="min-w-0 overflow-hidden rounded-[var(--radius-control)] border border-[#35445b] bg-[#101720] text-[#f8fafc]"
             >
               <div className="flex items-center justify-between gap-2 px-3.5 pb-1 pt-2.5">
                 <div className="flex min-w-0 items-center gap-2">
@@ -349,7 +347,7 @@ export function OverlayPreviewPanel({
                     Pace Δt
                   </div>
                   <div
-                    className={`whitespace-nowrap font-mono text-[26px] font-semibold leading-none tracking-[-0.04em] tabular-nums ${deltaT.cls}`}
+                    className={`whitespace-nowrap font-[family-name:var(--timing-face)] text-[38px] font-semibold leading-none tracking-[-0.04em] tabular-nums ${deltaT.cls}`}
                   >
                     {deltaT.text}
                   </div>
