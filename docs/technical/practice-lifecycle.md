@@ -2,7 +2,7 @@
 
 Technical reference for **M4 Slice 1** protections merged at commit `41ec08b`.
 
-> **Implementation Scope Notice:** Only Slice 1 lifecycle protection primitives exist on `main` today (**Implemented**, **Verified**, **Accepted**). High-level `PracticeStore` / `PracticeService` session management, multi-session cohort orchestration, and practice web/CLI endpoints remain **Planned / Unimplemented / Not authorized** (see [Slices 2–5 Roadmap](../m4/SLICES_2_TO_5_ROADMAP.md)).
+This page describes the Slice 1 lifecycle primitives used by the practice service. For the current workflows, see [the CLI reference](../operations/cli-reference.md) and [M4 runtime acceptance](../M4_RUNTIME_ACCEPTANCE.md).
 
 ---
 

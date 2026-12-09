@@ -1,6 +1,6 @@
 # API & Frontend Architecture
 
-Reference for Vektor's FastAPI server ([`src/vektor/web/`](../../src/vektor/web)) and React 19 local workstation frontend ([`frontend/`](../../frontend)) as implemented on `main` (`41ec08b`).
+Reference for Vektor's FastAPI server ([`src/vektor/web/`](../../src/vektor/web)) and React 19 local workstation frontend ([`frontend/`](../../frontend)).
 
 ---
 
@@ -14,7 +14,7 @@ Reference for Vektor's FastAPI server ([`src/vektor/web/`](../../src/vektor/web)
 
 ---
 
-## 2. Active HTTP API Endpoints (`30` Implemented Routes)
+## 2. HTTP API endpoints
 
 Source: [`src/vektor/web/routes.py`](../../src/vektor/web/routes.py). Error responses use `ErrorEnvelope(error=ErrorDetail(code, message, details))`.
 
@@ -68,17 +68,18 @@ Source: [`src/vektor/web/routes.py`](../../src/vektor/web/routes.py). Error resp
 | `GET /api/hypotheses/{hypothesis_id}/narrations` | List hypothesis narration jobs | `404 HYPOTHESIS_NOT_FOUND` |
 | `GET /api/narrations/{narration_id}` | Poll job status (`queued` -> `ready`/`fallback`/`unavailable`/`failed`) | `404 NARRATION_NOT_FOUND` |
 
-*(Planned M4 routes such as `/api/sessions*`, `DELETE /api/runs/{id}`, `/api/tombstones*`, and `/api/progression` are **Unimplemented** on `main`; see [Slices 2–5 Roadmap](../m4/SLICES_2_TO_5_ROADMAP.md).)*
+The [practice router](../../src/vektor/web/practice_routes.py) adds session management at `/api/sessions`, curation and deletion under `/api/runs/{run_id}`, cohort staging under `/api/hypotheses/{hypothesis_id}`, and tombstone and progression routes. The Practice workspace uses these routes. A practice schema readiness error returns `503 PRACTICE_STORE_UNREADY`.
 
 ---
 
 ## 3. Frontend Architecture ([`frontend/`](../../frontend))
 
 - **Stack (`vektor-ui v0.2.0`):** React `19.1.0`, TypeScript `5.8.3`, `@tanstack/react-query` `^5.74.0`, Tailwind CSS `^4.1.4`, Vite + Vitest (`jsdom`).
-- **Workspace Layout ([`App.tsx`](../../frontend/src/App.tsx)):** Five sections (`overview`, `telemetry`, `attributions`, `hypotheses`, `history`), keyboard search (`Ctrl/Cmd+K`), watcher revision invalidation polling (`runs`, `hypotheses`, `weaknesses` automatically refresh on watcher `revision` / `ingested` changes), and synchronized station scrub hook (`useSyncedProgress.ts`).
+- **Workspace Layout ([`App.tsx`](../../frontend/src/App.tsx)):** Six sections (`overview`, `telemetry`, `attributions`, `hypotheses`, `practice`, `history`), keyboard search (`Ctrl/Cmd+K`), watcher revision invalidation polling (`runs`, `hypotheses`, `weaknesses` automatically refresh on watcher `revision` / `ingested` changes), and synchronized station scrub hook (`useSyncedProgress.ts`).
 - **Component Inventory ([`frontend/src/components/`](../../frontend/src/components)):**
   - Navigation & Intake: `RunSelectorSidebar.tsx`, `RunIntakeBar.tsx`
   - Spatial & Telemetry Inspection: `TrackCorridorMap.tsx`, `SpatialTelemetryCharts.tsx`
+  - Sessions, captured laps, progression and curation: `PracticeWorkspace.tsx` and the Practice components
   - Diagnosis & Coaching: `AttributionPanel.tsx`, `SegmentScorecardsPanel.tsx`, `HypothesisWorkbench.tsx`, `WeaknessHistoryPanel.tsx`
   - Operations & AI Debriefs: `WatcherManagerPanel.tsx`, `OverlayPreviewPanel.tsx`, `NarratorCard.tsx`, `NarratorConfigPanel.tsx`
 - **Build Target:** `npm --prefix frontend run build` (`vite.config.ts`) outputs static bundle directly into `src/vektor/web/static/` (`vite` dev proxy forwards `/api` to `http://127.0.0.1:8420`).
