@@ -89,6 +89,7 @@ export function useIngestMutation() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["runs"] });
       void qc.invalidateQueries({ queryKey: ["public-sources"] });
+      void qc.invalidateQueries({ queryKey: ["practice"] });
     },
   });
 }
