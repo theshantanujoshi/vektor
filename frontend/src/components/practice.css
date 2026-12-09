@@ -1,0 +1,97 @@
+﻿.practice {
+  display: grid;
+  gap: 1.5rem;
+  min-width: 0;
+  color: var(--text-primary);
+}
+.practice-header, .practice-sheet-head {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.practice-header h1, .practice-sheet h2, .practice-progression h2, .practice-best, .practice-lap-result strong {
+  font-family: "Barlow Semi Condensed", "Arial Narrow", var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.practice-header h1 {
+  font-size: clamp(2.45rem, 4.5vw, 3.5rem);
+  font-weight: 600;
+  letter-spacing: -.04em;
+  line-height: 1;
+}
+.practice-scope { display: flex; flex-wrap: wrap; gap: .5rem 1rem; max-width: 100%; }
+.practice-scope label { display: grid; gap: .25rem; min-width: 0; font-size: .75rem; color: var(--text-secondary); }
+.practice-scope select { max-width: 19rem; width: 100%; }
+.practice-results {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+  border-block: 2px solid var(--text-primary);
+  background: var(--bg-surface);
+}
+.practice-sheet, .practice-progression {
+  min-width: 0;
+  padding: clamp(1rem, 2vw, 1.75rem);
+}
+.practice-sheet h2, .practice-progression h2 {
+  font-size: 1.75rem;
+  font-weight: 600;
+  letter-spacing: -.025em;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+.practice-sheet-head > div { min-width: 0; }
+.practice-caption, .practice-count, .practice-best-empty { color: var(--text-secondary); font-size: .8125rem; }
+.practice-caption { font-weight: 500; margin-bottom: .375rem; }
+.practice-count { margin-block: .75rem; }
+.practice-session-select { width: auto; min-width: 0; max-width: min(100%, 16rem); }
+.practice-progression { border-left: 1px solid var(--border-strong); }
+.practice-best { font-size: clamp(2.6rem, 4vw, 3.5rem); font-weight: 500; line-height: 1; letter-spacing: -.045em; margin-top: 1rem; }
+.practice-best-empty { max-width: 32ch; line-height: 1.5; }
+.practice-laps { list-style: none; padding: 0; margin: 0; max-height: 31rem; overflow-y: auto; }
+.practice-laps li {
+  display: grid;
+  grid-template-columns: minmax(5rem, 1fr) minmax(7rem, 1.4fr) auto;
+  gap: .65rem;
+  align-items: center;
+  padding: .8rem .15rem;
+  border-top: 1px solid var(--border-subtle);
+}
+.practice-lap-index, .practice-lap-result { min-width: 0; display: grid; gap: .15rem; }
+.practice-lap-index > span { font-size: .875rem; font-weight: 600; }
+.practice-lap-index time, .practice-lap-result span { font-size: .75rem; color: var(--text-secondary); }
+.practice-lap-result strong { font-size: 1.55rem; line-height: 1.1; font-weight: 600; color: var(--text-primary); }
+.practice-review, .practice-text-action {
+  display: inline-flex; align-items: center; gap: .25rem;
+  cursor: pointer; min-height: 2.5rem; padding-inline: .25rem;
+  font-size: .8125rem; font-weight: 600; color: var(--accent-active);
+}
+.practice-review:hover, .practice-text-action:hover { text-decoration: underline; }
+.practice-empty { display: grid; justify-items: start; padding-block: 1rem; color: var(--text-secondary); font-size: .875rem; }
+.practice-progression-table { max-height: 19rem; overflow: auto; }
+.practice-progression-table table { width: 100%; border-collapse: collapse; font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.practice-progression-table :is(th, td) { padding: .5rem .25rem; border-top: 1px solid var(--border-subtle); text-align: right; white-space: nowrap; }
+.practice-progression-table :is(th, td):first-child { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.practice-progression-table small { display: block; color: var(--text-secondary); }
+.practice-progression-table th { font-size: .75rem; color: var(--text-secondary); font-weight: 600; }
+.practice-tools { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 2rem; }
+.practice .vk-card { border: 0; border-top: 1px solid var(--border-strong); border-radius: 0; background: transparent; box-shadow: none; padding: 1.15rem 0; }
+.practice .vk-card-title { font-size: 1.1rem; color: var(--text-primary); line-height: 1.3; }
+.practice .vk-label { font-size: .8125rem; }
+.practice select { min-width: 0; text-overflow: ellipsis; }
+@media (max-width: 850px) {
+  .practice-results, .practice-tools { grid-template-columns: minmax(0, 1fr); }
+  .practice-progression { border-left: 0; border-top: 1px solid var(--border-strong); }
+}
+@media (max-width: 560px) {
+  .practice-header { align-items: start; }
+  .practice-scope { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); width: 100%; gap: .5rem; }
+  .practice-scope select { max-width: none; }
+  .practice-sheet-head { align-items: start; }
+  .practice-session-select { width: 100%; max-width: none; }
+}
+@media (max-width: 360px) {
+  .practice-laps li { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); }
+  .practice-review { grid-column: 2; justify-self: start; min-height: 1.75rem; }
+}
