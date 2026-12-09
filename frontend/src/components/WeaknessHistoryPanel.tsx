@@ -20,8 +20,7 @@ export function WeaknessHistoryPanel({ weaknesses, publicSources }: WeaknessHist
       <div className="vk-card p-5">
         <div className="vk-card-header">
           <div>
-            <span className="vk-eyebrow">History</span>
-            <h2 className="vk-card-title mt-1">Recurring rank-1 weaknesses</h2>
+            <h2 className="vk-card-title mt-1">Recurring time losses</h2>
             <p className="vk-card-subtitle">
               Repeated deficit drivers aggregated across runs in this comparability context.
             </p>
@@ -86,7 +85,6 @@ export function WeaknessHistoryPanel({ weaknesses, publicSources }: WeaknessHist
       <div className="vk-card p-5">
         <div className="vk-card-header">
           <div>
-            <span className="vk-eyebrow">Licensing</span>
             <h2 className="vk-card-title mt-1">Public source ledger</h2>
             <p className="vk-card-subtitle">
               Provenance and ML-training permissions recorded for imported benchmarks.

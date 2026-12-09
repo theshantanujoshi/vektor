@@ -58,8 +58,7 @@ export function NarratorConfigPanel({ status, onRefresh, onClose }: NarratorConf
             <Sparkles className="h-4 w-4" aria-hidden="true" />
           </span>
           <div>
-            <span className="vk-eyebrow">Local Coach</span>
-            <h2 className="vk-card-title mt-0.5">Grounded explanation settings</h2>
+            <h2 className="vk-card-title mt-0.5">Local coach settings</h2>
             <p className="vk-card-subtitle">
               {status.detail} · Queue {status.queued_count} queued / {status.running_count} running
             </p>

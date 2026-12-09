@@ -122,11 +122,9 @@ export function WatcherManagerPanel({
     >
       <div className="vk-card-header items-center">
         <div className="min-w-0">
-          <span className="vk-eyebrow">Ingestion</span>
-          <h2 className="vk-card-title mt-1">Watch sources &amp; live ingestion</h2>
+          <h2 className="vk-card-title">Capture watcher</h2>
           <p className="vk-card-subtitle max-w-2xl">
-            Readiness-gated auto-ingest via <span className="font-mono">vektor.watcher</span> with
-            SHA-256 receipts. Hypotheses always remain manually verified.
+            Watch a folder to import completed captures automatically.
           </p>
         </div>
 
