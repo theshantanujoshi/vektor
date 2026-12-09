@@ -1,10 +1,12 @@
 # M4 Status & Slice 1 Acceptance Record
 
+This is the historical Slice 1 checkpoint. The remaining slices are tracked in [M4 runtime acceptance](../M4_RUNTIME_ACCEPTANCE.md).
+
 Baseline commit: `41ec08b40c12c8125f9999d8844d6cbb9a1a4aa6` (`main`, PR [#1](https://github.com/theshantanujoshi/vektor/pull/1))  
 M1–M3 Frozen Baseline: `m3-complete` (`422ac74a` / `2bd5263`)  
 Pre-M4 Overlay Baseline: `0ada3b7`
 
-> **Program Status:**
+> **Historical program status at 41ec08b**
 > - **M4 Slice 1:** **Implemented**, **Verified**, **Accepted** (merged into `main` at `41ec08b`).
 > - **M4 Overall:** **Not accepted** (pending Slices 2–5).
 > - **M4 Slices 2–5:** **Planned**, **Unimplemented**, **Not authorized**.

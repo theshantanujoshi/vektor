@@ -1,9 +1,6 @@
 # M4 Slices 2–5 Roadmap
 
-> **NON-AUTHORITATIVE PLANNING DOCUMENT — PLANNED / UNIMPLEMENTED / NOT AUTHORIZED ON `main`**  
-> None of the classes, database tables, HTTP endpoints, CLI subcommands, UI panels, or error codes described in this document exist on merged `main` (`41ec08b`). All items below summarize the prior M4 planning specification as **Planned / Unimplemented / Not authorized**, with undecided contract specifics marked **`TBD`**. Each slice requires separate explicit authorization and acceptance before proceeding.
-
----
+This is the historical roadmap written at the Slice 1 checkpoint. Status labels below describe that checkpoint. The workspace now includes the practice store, API, CLI and workstation. [M4 runtime acceptance](../M4_RUNTIME_ACCEPTANCE.md) records offline verification and the two captured Trackmania finishes.
 
 ## 1. Dependency Chain
 
