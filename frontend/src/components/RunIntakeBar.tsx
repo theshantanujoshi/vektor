@@ -1,12 +1,14 @@
 import { useRef, useState } from "react";
-import { ChevronDown, ChevronUp, FlaskConical, GitBranch, Plus, Upload } from "lucide-react";
+import { ArrowDownRight, Flag, Plus, Upload } from "lucide-react";
 import { ApiClientError } from "../api/client";
 import { useIngestMutation, useSeedSyntheticMutation } from "../api/queries";
-import type { RunSummaryDTO } from "../types/vektor";
+import { segmentLabel } from "./segmentLabel";
+import type { RunProjectionDTO, RunSummaryDTO } from "../types/vektor";
 
 interface RunIntakeBarProps {
   activeRun: RunSummaryDTO | null;
-  totalRuns: number;
+  projection?: RunProjectionDTO;
+  onReviewSegment: (id: string) => void;
   stepM: number;
   onChangeStepM: (step: number) => void;
   onSelectRun: (runId: string) => void;
@@ -15,7 +17,8 @@ interface RunIntakeBarProps {
 
 export function RunIntakeBar({
   activeRun,
-  totalRuns,
+  projection,
+  onReviewSegment,
   stepM,
   onChangeStepM,
   onSelectRun,
@@ -75,135 +78,64 @@ export function RunIntakeBar({
     }
   };
 
-  const headline = activeRun
-    ? activeRun.map_name ?? activeRun.map_or_seed
-    : "Telemetry attribution workbench";
+  const line = projection?.track?.valid_lines.find((candidate) => candidate.line_id === projection.aligned?.matched_line_id);
+  const finding = projection?.attributions.find((item) => item.rank === 1);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const sampleAction = (
+    <button type="button" disabled={seedMut.isPending} onClick={handleSeedSuite} className="vk-btn vk-btn-secondary">
+      {seedMut.isPending ? "Loading samples…" : "Try sample runs"}
+    </button>
+  );
 
   return (
-    <section aria-label="Run session header and ingestion controls" className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="vk-eyebrow">Run analysis</span>
-            {activeRun && (
-              <span
-                className={`vk-chip ${
-                  activeRun.is_reference ? "vk-chip-warning" : "vk-chip-neutral"
-                }`}
-              >
-                {activeRun.is_reference ? "Reference" : "Player run"}
-              </span>
-            )}
-            {activeRun?.has_attributions && (
-              <span className="vk-chip vk-chip-success">
-                <span className="h-1 w-1 rounded-full bg-[var(--success)]" aria-hidden="true" />
-                Analyzed
-              </span>
-            )}
-            {activeRun && !activeRun.completed && (
-              <span className="vk-chip vk-chip-danger">DNF</span>
-            )}
+    <section aria-label="Lap result and capture import" className="lap-sheet">
+      <div className="sheet-heading">
+        <h1>{activeRun ? (activeRun.is_reference ? "Reference lap" : "Lap review") : "Your first lap"}</h1>
+        <button type="button" aria-expanded={uploadOpen} aria-controls="telemetry-upload-drawer"
+          onClick={() => setUploadOpen(!uploadOpen)} className="vk-btn vk-btn-secondary">
+          <Plus size={15} aria-hidden="true" /> Import a capture
+        </button>
+      </div>
+      {activeRun ? (
+        <>
+          <div className="result-strip">
+            <div className="result-time">
+              <span>{activeRun.completed ? "Finish time" : "Elapsed · unfinished"}</span>
+              <strong>{(activeRun.total_time_ms / 1000).toFixed(3)}<small> s</small></strong>
+            </div>
+            <div className="result-context">
+              <strong>{activeRun.map_name || "Trackmania map"}</strong>
+              <span>{activeRun.player_id} · {activeRun.ruleset}</span>
+              <span>Compared with {line ? line.line_id + " · " + (line.total_time_ms / 1000).toFixed(3) + " s" : projection?.aligned?.matched_line_id ?? (projection ? "no matched reference" : "—")}</span>
+            </div>
+            {finding && <button type="button" className="segment-jump" onClick={() => onReviewSegment(finding.segment_id)}>
+              <span>Review segment <ArrowDownRight size={16} aria-hidden="true" /></span>
+              <strong>{segmentLabel(finding.segment_id)}</strong>
+              <span>{Math.round(finding.deficit_ms_median)} ms estimated loss</span>
+            </button>}
           </div>
-          <h1 className="mt-1.5 text-[24px] font-semibold leading-[1.15] tracking-[-0.03em] text-[var(--text-primary)] sm:text-[27px]">
-            {headline}
-          </h1>
-          <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-[var(--text-secondary)]">
-            {activeRun ? (
-              <>
-                <span className="font-mono text-[11px] font-medium text-[var(--text-primary)]">
-                  {activeRun.run_id}
-                </span>
-                <span className="text-[var(--text-faint)]">·</span>
-                <span>{activeRun.is_reference ? "Matched reference line" : `Player ${activeRun.player_id}`}</span>
-                <span className="text-[var(--text-faint)]">·</span>
-                <span className="font-mono tabular-nums">
-                  {activeRun.observation_count.toLocaleString()} frames
-                </span>
-                <span className="text-[var(--text-faint)]">·</span>
-                <span className="font-mono tabular-nums">
-                  {(activeRun.total_time_ms / 1000).toFixed(3)} s
-                </span>
-              </>
-            ) : (
-              <>
-                <span className="font-mono tabular-nums">{totalRuns}</span> runs in local store
-                <span className="text-[var(--text-faint)]">·</span>
-                Seed the synthetic circuit or upload Openplanet / TMDojo telemetry
-              </>
-            )}
-          </p>
+          <div className="sheet-settings">
+            <button type="button" aria-expanded={detailsOpen} onClick={() => setDetailsOpen(!detailsOpen)} className="sheet-details">
+              {detailsOpen ? "Hide capture details" : "Capture details"}
+            </button>
+            <label>Trace resolution <select id="spatial-resolution" value={stepM} onChange={(event) => onChangeStepM(Number(event.target.value))}>
+              <option value={1}>1 m</option><option value={2}>2 m</option><option value={5}>5 m</option>
+            </select></label>
+          </div>
+          {detailsOpen && <dl className="capture-details">
+            <div><dt>Run ID</dt><dd>{activeRun.run_id}</dd></div>
+            <div><dt>Map UID</dt><dd>{activeRun.map_or_seed}</dd></div>
+            <div><dt>Samples</dt><dd>{activeRun.observation_count.toLocaleString()}</dd></div>
+          </dl>}
+        </>
+      ) : (
+        <div className="first-lap">
+          <Flag size={32} aria-hidden="true" />
+          <h2>Open your first capture</h2>
+          <p>Import a Trackmania capture to see your finish time and racing line, or explore sample laps.</p>
+          {sampleAction}
         </div>
-
-        <div className="flex items-center gap-2">
-          <label htmlFor="spatial-resolution" className="text-[10.5px] font-medium text-[var(--text-muted)]">
-            Grid
-          </label>
-          <select
-            id="spatial-resolution"
-            value={stepM}
-            onChange={(e) => onChangeStepM(Number(e.target.value))}
-            className="vk-select h-8 min-h-0 w-[76px] px-2 font-mono text-[11px]"
-          >
-            <option value={1}>1 m</option>
-            <option value={2}>2 m</option>
-            <option value={5}>5 m</option>
-          </select>
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={handleSeedSuite}
-          disabled={seedMut.isPending}
-          className="vk-btn vk-btn-primary"
-        >
-          <FlaskConical strokeWidth={1.8} className="h-3.5 w-3.5" aria-hidden="true" />
-          {seedMut.isPending ? "Seeding…" : "Seed M1 baseline suite"}
-        </button>
-
-        <button
-          type="button"
-          aria-expanded={uploadOpen}
-          aria-controls="telemetry-upload-drawer"
-          onClick={() => setUploadOpen((prev) => !prev)}
-          className="vk-btn vk-btn-secondary"
-        >
-          <Upload strokeWidth={1.7} className="h-3.5 w-3.5 text-[var(--text-muted)]" aria-hidden="true" />
-          <span>Upload telemetry</span>
-          {uploadOpen ? (
-            <ChevronUp className="h-3.5 w-3.5 text-[var(--text-muted)]" aria-hidden="true" />
-          ) : (
-            <ChevronDown className="h-3.5 w-3.5 text-[var(--text-muted)]" aria-hidden="true" />
-          )}
-        </button>
-
-        <span className="mx-1 hidden h-5 w-px bg-[var(--border-subtle)] sm:block" aria-hidden="true" />
-        <span className="hidden text-[10px] font-semibold uppercase tracking-[0.07em] text-[var(--text-faint)] sm:inline">
-          Practice scenarios
-        </span>
-
-        <button
-          type="button"
-          onClick={() => handleSeedExtra("ref_alt_line")}
-          disabled={seedMut.isPending}
-          className="vk-btn vk-btn-ghost vk-btn-sm"
-        >
-          <Plus strokeWidth={1.8} className="h-3.5 w-3.5 text-[var(--text-muted)]" aria-hidden="true" />
-          Alt fast line
-        </button>
-
-        <button
-          type="button"
-          onClick={() => handleSeedExtra("route_divergence")}
-          disabled={seedMut.isPending}
-          className="vk-btn vk-btn-ghost vk-btn-sm"
-        >
-          <GitBranch strokeWidth={1.7} className="h-3.5 w-3.5 text-[var(--text-muted)]" aria-hidden="true" />
-          Corridor exit
-        </button>
-      </div>
-
+      )}
       {uploadOpen && (
         <form
           id="telemetry-upload-drawer"
@@ -286,6 +218,13 @@ export function RunIntakeBar({
             </button>
           </div>
         </form>
+      )}
+      {uploadOpen && activeRun && (
+        <div className="sample-actions">
+          {sampleAction}
+          <button type="button" disabled={seedMut.isPending} className="vk-btn vk-btn-ghost" onClick={() => handleSeedExtra("ref_alt_line")}>Sample alternative line</button>
+          <button type="button" disabled={seedMut.isPending} className="vk-btn vk-btn-ghost" onClick={() => handleSeedExtra("route_divergence")}>Sample corridor exit</button>
+        </div>
       )}
     </section>
   );
