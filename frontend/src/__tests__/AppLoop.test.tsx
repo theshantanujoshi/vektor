@@ -362,15 +362,16 @@ describe("App full 7-step UI loop", () => {
       </QueryClientProvider>,
     );
 
-    await user.click(screen.getByRole("button", { name: /Seed M1 Baseline Suite/i }));
+    await user.click(await screen.findByRole("button", { name: /Try sample runs/i }));
     await waitFor(() =>
       expect(screen.getByRole("img", { name: /2D Track corridor/i })).toBeInTheDocument(),
     );
-    expect(screen.getByText("Segment Scorecards")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Segment times" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /Analyze Against References/i }));
     await waitFor(() => expect(screen.getByText("Most supported explanation")).toBeInTheDocument());
 
+    await user.click(screen.getByText("Sample follow-up laps"));
     await user.click(screen.getByRole("button", { name: /Practice: Complied/i }));
     await waitFor(() => expect(screen.getByText(/1 selected/i)).toBeInTheDocument());
 
@@ -385,13 +386,13 @@ describe("App full 7-step UI loop", () => {
     );
     await user.click(screen.getByRole("button", { name: /^All$/ }));
 
-    await user.click(screen.getByRole("button", { name: /Upload Telemetry/i }));
+    await user.click(screen.getByRole("button", { name: /Import a capture/i }));
     expect(screen.getByLabelText(/Telemetry file/i)).toBeInTheDocument();
 
     // Exercise sidebar view isolation and return to overview.
     await user.click(screen.getByRole("button", { name: /^Hypotheses/i }));
-    expect(screen.getByText("Show all overview cards")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Show all overview cards" }));
+    expect(screen.getByText("Back to lap review")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Back to lap review" }));
     expect(screen.getByRole("img", { name: /2D Track corridor/i })).toBeInTheDocument();
   });
 });
