@@ -1,6 +1,6 @@
 # Vektor System Architecture
 
-This document explains Vektor's implemented runtime architecture as merged at commit `41ec08b` (`M1–M3` + `M4 Slice 1`). Planned M4 Slices 2–5 are explicitly excluded here and tracked separately in [docs/m4/SLICES_2_TO_5_ROADMAP.md](docs/m4/SLICES_2_TO_5_ROADMAP.md).
+This document records the runtime architecture at `41ec08b` (M1–M3 and M4 Slice 1). For the current practice workflows and verification, see [storage and consistency](docs/technical/storage-and-consistency.md) and [M4 runtime acceptance](docs/M4_RUNTIME_ACCEPTANCE.md).
 
 ---
 

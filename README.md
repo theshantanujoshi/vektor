@@ -4,10 +4,10 @@ Local-first, privacy-preserving 5-layer gameplay performance attribution and fal
 
 Vektor converts raw telemetry into bounded causal explanations (`PerformanceAttribution`) and empirical behavioral experiments (`CoachingHypothesis`) evaluated strictly deterministically against baseline empirical noise—before optional local-only LLM phrasing is layered on top.
 
-> **Current Release Baseline (`main` @ `41ec08b`):**
+> **Release history and workspace status**
 > - **M1–M3 (`m3-complete`):** **Implemented**, **Verified**, **Accepted** (5-layer analytical engine, Trackmania 2020 adapters, SQLite+NPZ storage, FastAPI + React UI, folder watcher, Openplanet / `Data Sender` HUD overlay, loopback LLM narrator).
 > - **M4 Slice 1 (Practice Lifecycle Foundation):** **Implemented**, **Verified**, **Accepted** (`41ec08b` — canonical telemetry fingerprinting, fail-closed deletion tombstones, OS-backed lifecycle locks, cascade/snapshot ownership rules, terminal-verdict guards, watcher `deleted_by_operator` retry exclusion).
-> - **M4 Overall & Slices 2–5:** **Planned**, **Unimplemented**, **Not authorized** (session management, `PracticeService`, practice HTTP/CLI routes, practice UI panels, and M4 live E2E acceptance remain unbuilt; see [docs/m4/M4_STATUS_AND_SLICE1.md](docs/m4/M4_STATUS_AND_SLICE1.md)).
+> - **M4:** Practice sessions, cohorts, staged deletion, pin recovery, HTTP and CLI workflows, and the Practice workstation are implemented in this workspace. **Offline and isolated live acceptance passed.** [Runtime acceptance](docs/M4_RUNTIME_ACCEPTANCE.md)
 
 ---
 
@@ -15,15 +15,15 @@ Vektor converts raw telemetry into bounded causal explanations (`PerformanceAttr
 
 ### What Is Implemented & Verified Today
 - **Deterministic 5-Layer Analytical Engine (M1):** Spatial alignment separating physical `TrackGeometry` corridors from multiple valid `ReferenceLine` paths (`spatial.py`), deficit/onset/carryover detectors, bounded `[low–high ms]` attributions, and empirical `t95` hypothesis verification (`evaluate_hypothesis()`).
-- **Local Dashboard, Watcher & Overlay HUD (M2):** FastAPI backend (`30` routes under `/api`) + React 19 / TypeScript SPA (`frontend/`), debounced telemetry folder watcher (`watcher.db` + `watcher.lock`), `OverlayBrief` compiler, offline preview, and live `Data Sender` bridge (`127.0.0.1:28765`) with click-through Windows topmost HUD.
+- **Local Dashboard, Watcher & Overlay HUD (M2):** FastAPI backend + React 19 / TypeScript SPA (`frontend/`), debounced telemetry folder watcher (`watcher.db` + `watcher.lock`), `OverlayBrief` compiler, offline preview, and live `Data Sender` bridge (`127.0.0.1:28765`) with click-through Windows topmost HUD.
 - **Local Loopback LLM Coaching Narrator (M3):** Async SQLite-backed worker (`narrator.db` + `narrator.lock`) targeting local OpenAI-compatible servers (default `http://127.0.0.1:11434/v1`), strict loopback guard (`allow_remote=False`), non-streaming structured JSON outputs (`stream=False`), and deterministic numeric/verdict grounding validation with bounded single repair retry.
 - **Run Lifecycle Integrity Primitives (M4 Slice 1):** `vektor.practice` canonical telemetry SHA-256 fingerprinting and fail-closed `practice.db` deletion tombstones, `delete_execution_lock` -> `lifecycle_operation_lock` OS byte-range locking, transactional `delete_run()` cascades & snapshot ownership protection, `_claim_verified_verdict_issuer()` terminal verdict protection, and watcher `deleted_by_operator` retry exclusion.
+- **Practice Workstation (M4):** The Practice workspace manages sessions, run curation, deletion recovery, progression, and staged hypothesis cohorts. The CLI exposes the same workflows for local automation. [CLI reference](docs/operations/cli-reference.md)
 
 ### Explicit Limitations Today
 - **Target game & modes:** Trackmania (2020) single-player time trials via Openplanet (`main.as` / `Data Sender`), TMDojo CSV/JSON, and TMTAS JSON. Binary `.Replay.Gbx` frame extraction is unsupported (`telemetry_extraction_supported=False`).
 - **Unsigned Openplanet plugin vs. Starter Access:** Native [`plugins/openplanet_vektor/`](plugins/openplanet_vektor) requires Openplanet Developer Signature Mode; $0 Starter Access users should use signed **Data Sender** with `vektor overlay live` ([docs/openplanet_setup.md](docs/openplanet_setup.md)).
 - **Public exchange clients:** TMX / TMTAS clients were test-verified under `httpx.MockTransport`, not live external exchange traffic ([docs/M1_ACCEPTANCE.md](docs/M1_ACCEPTANCE.md)).
-- **M4 workflow surfaces:** No `PracticeStore` / `PracticeService`, `/api/sessions*`, `vektor session` / `vektor run`, or React session/progression panels exist on `main` yet (**Unimplemented**).
 
 ---
 
@@ -71,7 +71,7 @@ See [docs/operations/testing-and-acceptance.md](docs/operations/testing-and-acce
 ## Documentation Map
 
 - **Project Orientation:** [PROBLEM_STATEMENT.md](PROBLEM_STATEMENT.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [docs/README.md](docs/README.md)
-- **M4 Status & Roadmap:** [docs/m4/M4_STATUS_AND_SLICE1.md](docs/m4/M4_STATUS_AND_SLICE1.md) · [docs/m4/SLICES_2_TO_5_ROADMAP.md](docs/m4/SLICES_2_TO_5_ROADMAP.md)
+- M4 status and verification [Runtime acceptance](docs/M4_RUNTIME_ACCEPTANCE.md) · [Slice 1 acceptance](docs/m4/M4_STATUS_AND_SLICE1.md) · [Original roadmap](docs/m4/SLICES_2_TO_5_ROADMAP.md)
 - **Technical Deep Dives:** [Ingestion & Schema](docs/technical/ingestion-and-schema.md) · [Pipeline & Verification](docs/technical/pipeline-and-verification.md) · [Practice Lifecycle](docs/technical/practice-lifecycle.md) · [Storage & Consistency](docs/technical/storage-and-consistency.md) · [API & Frontend](docs/technical/api-and-frontend.md) · [Telemetry & Brief Format](docs/telemetry_format.md)
 - **Operations & Runbooks:** [Setup & Development](docs/operations/setup-and-development.md) · [CLI Reference](docs/operations/cli-reference.md) · [Configuration & Data Layout](docs/operations/configuration-and-data-layout.md) · [Testing & Acceptance](docs/operations/testing-and-acceptance.md) · [Deletion, Backup & Recovery](docs/operations/deletion-backup-and-recovery.md) · [Troubleshooting](docs/troubleshooting.md) · [Known Limitations](docs/operations/limitations-and-failure-modes.md)
 - **Historical Milestone Records:** [M1 Acceptance](docs/M1_ACCEPTANCE.md) · [M2-C Checklist](docs/M2C_RUNTIME_ACCEPTANCE.md) · [M3 Runtime Acceptance](docs/M3_RUNTIME_ACCEPTANCE.md)
