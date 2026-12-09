@@ -1,10 +1,8 @@
 # CLI Reference
 
-Complete command reference extracted from [`src/vektor/cli.py`](../../src/vektor/cli.py) on merged `main` (`41ec08b`).
+Command reference for the local Vektor workstation.
 
 Invoke via `uv run vektor ...` or the registered console script `.\.venv\Scripts\vektor.exe ...` (`[project.scripts]` `vektor = "vektor.cli:app"` in [`pyproject.toml`](../../pyproject.toml); `-m vektor` and `-m vektor.cli` have no runnable `__main__` entrypoint). All database-backed commands accept `--data-dir <path>` to override `VEKTOR_HOME` / `~/.vektor`.
-
-> **Status Note:** Only the `10` top-level commands/groups below exist on `main`. Planned M4 subcommands (`vektor session ...`, `vektor run ...`, `vektor verify --staged`) are **Unimplemented** ([Slices 2–5 Roadmap](../m4/SLICES_2_TO_5_ROADMAP.md)).
 
 ---
 
@@ -15,7 +13,7 @@ Invoke via `uv run vektor ...` or the registered console script `.\.venv\Scripts
 | **`vektor demo`** | `vektor demo` | `--help` | Runs deterministic M1-A synthetic closed-loop demo in an isolated temporary directory |
 | **`vektor ingest`** | `vektor ingest <path>` | `--game` (`trackmania_2020`), `--player-id` (`local_player`), `--ref` (`false`), `--map-uid`, `--ruleset`, `--patch`, `--run-id`, `--data-dir` | Parses JSONL/CSV/JSON, enforces Slice 1 tombstones & deletion fence, persists SQLite + NPZ |
 | **`vektor analyze`** | `vektor analyze <run_id>` | `--ref <list[str]>` (repeatable), `--data-dir` | Aligns run against active non-deleting refs, computes bounded deficit/onset attributions and hypotheses |
-| **`vektor verify`** | `vektor verify <hypothesis_id>` | `--runs <list[str]>` (required, repeatable), `--data-dir` | Runs deterministic `evaluate_hypothesis()` (`t95` + practical gain) via authenticated Slice 1 verdict grant |
+| **`vektor verify`** | `vektor verify <hypothesis_id>` | Repeatable `--runs <run_id>` or `--staged` with optional `--only-session <session_id>`, plus `--data-dir` | Evaluates explicit follow-ups or the current practice cohort through the deterministic verdict pipeline |
 | **`vektor history`** | `vektor history` | `--player-id` (`local_player`), `--comparability-key`, `--data-dir` | Summarizes local runs and recurring segment weaknesses |
 | **`vektor fetch-tmx`** | `vektor fetch-tmx <track_id>` | `--replay-id <int>`, `--out-dir <path>`, `--data-dir` | Fetches TMX metadata / optional replay under non-ML `PublicSourcePolicy` |
 
@@ -66,3 +64,24 @@ Shared LLM overrides on `run`, `hypothesis`, and `check`: `--model <str>`, `--ba
 | **`vektor narrate hypothesis`** | `<hypothesis_id>`, `--timeout <float>`, `--force`, `--wait`/`--no-wait` (`--wait`), `--json` | Same `M3-CLI-01` lock rule; never overrides deterministic verdict |
 | **`vektor narrate status`** | `[narration_id]`, `--json`, `--data-dir` | Shows specific narration record or recent jobs + `narrator.lock` holder |
 | **`vektor narrate check`** | `--json`, `--data-dir` + shared overrides | Probes `/v1/models` on configured endpoint & reports `EndpointProbeStatus` + privacy guard |
+
+## 5. Practice commands
+
+Use `vektor history` or the Practice workspace to find the comparability key. Practice commands emit JSON. Domain errors include a code on stderr.
+
+| Command | Workflow |
+| --- | --- |
+| `vektor session` | Start, list, rename, close, split, assign runs, or backfill existing runs. Use `start --focus <hypothesis_id>` to focus the new session. |
+| `vektor run` | Exclude or restore a run, change its reference flag, or delete and recover it. `run delete <run_id> --yes` confirms deletion. Add `--delete-source-file` to request cleanup of registered captures. |
+| `vektor tombstone` | List deletion records and restore future ingestion with `restore <tombstone_id> --reason "<reason>"`. |
+| `vektor progression --comparability-key <key>` | Show completed valid player runs, personal bests, and session membership. |
+| `vektor cohort` | Start or continue testing, associate sessions, assign a focus, stage or exclude follow-up runs, and acknowledge interrupted verification. |
+
+```text
+vektor cohort start <hypothesis_id>
+vektor cohort stage <hypothesis_id> <run_id>
+vektor cohort staged-runs <hypothesis_id>
+vektor verify <hypothesis_id> --staged
+```
+
+Use `vektor run resolve-delete <run_id> --action finalize|cancel --reason <note>` to resolve an anomalous deletion after inspecting its recorded stage.

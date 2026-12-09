@@ -22,8 +22,8 @@ Verified operational boundaries on merged `main` (`41ec08b`).
 
 ---
 
-## 3. Lifecycle & Unimplemented M4 Surface Limits
+## 3. Practice lifecycle limits
 
-- **M4 Feature Scope Gap:** Only Slice 1 low-level primitives (`vektor.practice`, store cascades, pipeline/watcher guards) exist on `main`. Operator workflows for session grouping, soft-exclude UI buttons, interactive tombstones UI, `PracticeService.reconcile()`, and progression charts remain **Unimplemented** and **Not authorized** ([M4 Status & Slice 1](../m4/M4_STATUS_AND_SLICE1.md)).
+- Practice recovery depends on cooperating writers using the lifecycle lock. A direct edit to SQLite or the preferences file can leave an operation requiring explicit resolution. [M4 runtime acceptance](../M4_RUNTIME_ACCEPTANCE.md)
 - **Fail-Closed Partial `practice.db`:** If an external tool creates an empty/uninitialized `practice.db` missing `deleted_tombstones`, `pending_deletes`, or `run_curations`, ingestion and analysis fail closed with `TombstoneReadinessError` rather than risking deleted-run resurrection.
 - **Single-Process Lock Ownership Constraints:** While standalone `vektor watch` runs, `vektor ui` switches to `external` observer mode (`409 WATCHER_EXTERNAL` on pause/resume/rescan endpoints).

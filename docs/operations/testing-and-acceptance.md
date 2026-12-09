@@ -1,6 +1,6 @@
 # Testing & Acceptance Procedures
 
-Verification commands and isolation rules required on Vektor `main` (`41ec08b`).
+Verification commands and isolation rules for the local Vektor workspace.
 
 ---
 
@@ -22,7 +22,7 @@ $env:VEKTOR_HOME = $vektorHome
 .\.venv\Scripts\python.exe -m pytest tests -v --basetemp="$pytestTmp"
 ```
 
-Expected current baseline on `41ec08b` (`26` Python test files): **`102 passed, 0 failed, 0 errors, 0 skipped`** (plus 1 upstream Starlette `httpx` deprecation warning).
+Historical Slice 1 baseline on `41ec08b` (`26` Python test files): **`102 passed, 0 failed, 0 errors, 0 skipped`** (plus 1 upstream Starlette `httpx` deprecation warning).
 
 ---
 
@@ -32,7 +32,7 @@ Expected current baseline on `41ec08b` (`26` Python test files): **`102 passed, 
 # Python linter (Ruff: E, F, I, UP, B, SIM; line-length 100)
 .\.venv\Scripts\python.exe -m ruff check src tests
 
-# Frontend typecheck, unit tests & production bundle (7 Vitest test files)
+# Frontend typecheck, unit tests & production bundle (all Vitest test files)
 npm --prefix frontend run typecheck
 npm --prefix frontend test -- --run
 npm --prefix frontend run build
