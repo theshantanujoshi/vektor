@@ -177,7 +177,7 @@ describe("WatcherManagerPanel integration in App", () => {
     const user = userEvent.setup();
     await user.click(pill);
 
-    expect(await screen.findByText(/Watch Sources & Live Ingestion/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Capture watcher/i)).toBeInTheDocument();
     expect(screen.getByText(/Detected local Openplanet folder/i)).toBeInTheDocument();
     expect(screen.getByText("broken.jsonl")).toBeInTheDocument();
 

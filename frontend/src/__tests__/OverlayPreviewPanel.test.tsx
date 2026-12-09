@@ -317,7 +317,7 @@ describe("OverlayPreviewPanel integration", () => {
 
     await user.click(screen.getByRole("button", { name: /Overlay HUD/i }));
     await waitFor(() =>
-      expect(screen.getByText(/Overlay HUD Preview/i)).toBeInTheDocument(),
+      expect(screen.getByRole("heading", { name: "Recorded HUD preview" })).toBeInTheDocument(),
     );
 
     await user.selectOptions(screen.getByLabelText(/Pinned hypothesis for HUD/i), "hyp_ov_1");

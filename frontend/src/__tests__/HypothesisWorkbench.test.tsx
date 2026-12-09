@@ -66,6 +66,21 @@ describe("HypothesisWorkbench", () => {
     vi.restoreAllMocks();
   });
 
+  it("keeps an empty segment selected and can return to the whole lap", async () => {
+    const qc = new QueryClient();
+    const onClearSegment = vi.fn();
+    render(
+      <QueryClientProvider client={qc}>
+        <HypothesisWorkbench hypotheses={[sampleHyp]} comparablePlayerRuns={[followupRun]}
+          selectedSegmentId="seg_01_straight" onClearSegment={onClearSegment} />
+      </QueryClientProvider>,
+    );
+    expect(screen.queryByText(sampleHyp.statement)).toBeNull();
+    expect(screen.getByText("No coaching hypotheses for this segment.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Show whole lap" }));
+    expect(onClearSegment).toHaveBeenCalledOnce();
+  });
+
   it("verifies selected follow-up runs and renders empirical verdict metrics", async () => {
     const updatedHyp: CoachingHypothesis = {
       ...sampleHyp,

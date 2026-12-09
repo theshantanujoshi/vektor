@@ -89,9 +89,10 @@ describe("AttributionPanel", () => {
 
     expect(screen.getByText("Most supported explanation")).toBeInTheDocument();
     expect(screen.getAllByText(/396–431 ms/).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText(/onset: s=242.0m/i)).toBeInTheDocument();
+    expect(screen.getAllByText("Onset")).toHaveLength(1);
+    expect(screen.getByText("242.0 m")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "seg_02_corner_left" }));
+    await user.click(screen.getByRole("button", { name: "S02 · left corner" }));
     expect(onSelectSegment).toHaveBeenCalledWith("seg_02_corner_left");
 
     await user.click(screen.getByRole("button", { name: /Re-Analyze Run/i }));
