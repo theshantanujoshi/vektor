@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   Gauge,
+  Flag,
   Menu,
   RefreshCw,
   Search,
-  Sparkles,
+  Headphones,
+  Radio,
   X,
 } from "lucide-react";
 import { ApiClientError } from "./api/client";
@@ -36,12 +38,16 @@ import { TrackCorridorMap } from "./components/TrackCorridorMap";
 import { WatcherManagerPanel } from "./components/WatcherManagerPanel";
 import { WeaknessHistoryPanel } from "./components/WeaknessHistoryPanel";
 import { useSyncedProgress } from "./hooks/useSyncedProgress";
+import type { RunSummaryDTO } from "./types/vektor";
+
+const PracticeWorkspace = lazy(() => import("./components/PracticeWorkspace"));
 
 const SECTION_LABELS: Record<DashboardSection, string> = {
   overview: "Overview",
   telemetry: "Corridor & Telemetry",
   attributions: "Attributions & Scorecards",
   hypotheses: "Hypotheses & Verification",
+  practice: "Practice",
   history: "History & Licensing",
 };
 
@@ -50,6 +56,7 @@ export function App() {
   const queryClient = useQueryClient();
   const lastWatcherRevRef = useRef<number | null>(null);
   const lastIngestedRef = useRef<number | null>(null);
+  const lastRunsRef = useRef<RunSummaryDTO[]>([]);
   const [selectedCompKey, setSelectedCompKey] = useState<string | null>(null);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<DashboardSection>("overview");
@@ -64,7 +71,7 @@ export function App() {
   const [narrateError, setNarrateError] = useState<string | null>(null);
   const [narratingHypId, setNarratingHypId] = useState<string | null>(null);
 
-  const { hoveredS, setHoveredS, selectedSegmentId, toggleSegment } = useSyncedProgress();
+  const { hoveredS, setHoveredS, selectedSegmentId, setSelectedSegmentId, toggleSegment } = useSyncedProgress();
 
   const healthQ = useHealth();
   const runsQ = useRuns();
@@ -87,16 +94,20 @@ export function App() {
       void queryClient.invalidateQueries({ queryKey: ["runs"] });
       void queryClient.invalidateQueries({ queryKey: ["hypotheses"] });
       void queryClient.invalidateQueries({ queryKey: ["weaknesses"] });
+      void queryClient.invalidateQueries({ queryKey: ["practice"] });
     }
   }, [watcherQ.data, queryClient]);
 
   useEffect(() => {
-    if (!selectedRunId && runs.length > 0) {
+    const selectedRemoved = lastRunsRef.current.some((run) => run.run_id === selectedRunId) &&
+      !runs.some((run) => run.run_id === selectedRunId);
+    lastRunsRef.current = runs;
+    if (!selectedRunId || selectedRemoved) {
       const preferred =
-        runs.find((r) => !r.is_reference && r.has_attributions) ??
-        runs.find((r) => !r.is_reference) ??
+        runs.filter((r) => !r.is_reference && (r.curation_status ?? "active") === "active")
+          .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0] ??
         runs[0];
-      setSelectedRunId(preferred.run_id);
+      setSelectedRunId(preferred?.run_id ?? null);
     }
   }, [runs, selectedRunId]);
 
@@ -113,11 +124,24 @@ export function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [mobileNavOpen]);
 
+  useEffect(() => {
+    setSelectedSegmentId(null);
+    setHoveredS(null);
+  }, [selectedRunId, setSelectedSegmentId, setHoveredS]);
+
+  function openLap(runId: string) {
+    setAnalyzeError(null);
+    setNarrateError(null);
+    setSelectedRunId(runId);
+    setActiveSection("overview");
+  }
+
   const activeRun = runs.find((r) => r.run_id === selectedRunId) ?? null;
   const activeCompKey = activeRun?.comparability_key ?? selectedCompKey ?? undefined;
 
-  const projQ = useProjection(selectedRunId, stepM);
-  const weaknessesQ = useWeaknesses(activeCompKey, activeRun?.player_id ?? "local_player");
+  const inPractice = activeSection === "practice";
+  const projQ = useProjection(inPractice ? null : selectedRunId, stepM);
+  const weaknessesQ = useWeaknesses(inPractice ? undefined : activeCompKey, activeRun?.player_id ?? "local_player");
   const publicQ = usePublicSources();
   const analyzeMut = useAnalyzeMutation();
   const narrateRunMut = useNarrateRunMutation();
@@ -171,7 +195,7 @@ export function App() {
   const comparablePlayerRuns = activeRun
     ? runs.filter(
         (r) =>
-          !r.is_reference &&
+          !r.is_reference && (r.curation_status ?? "active") === "active" &&
           r.comparability_key === activeRun.comparability_key &&
           r.run_id !== activeRun.run_id,
       )
@@ -211,10 +235,7 @@ export function App() {
         selectedCompKey={selectedCompKey}
         onSelectCompKey={setSelectedCompKey}
         selectedRunId={selectedRunId}
-        onSelectRun={(id) => {
-          setAnalyzeError(null);
-          setSelectedRunId(id);
-        }}
+        onSelectRun={openLap}
         activeSection={activeSection}
         onSelectSection={setActiveSection}
         attributionCount={projection?.attributions.length ?? 0}
@@ -253,6 +274,11 @@ export function App() {
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && window.matchMedia("(max-width: 1023px)").matches) {
+                    setMobileNavOpen(true);
+                  }
+                }}
                 placeholder="Search runs, maps, or player ID…"
                 className={`h-8 w-full rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-well)] pl-9 text-base text-[var(--text-primary)] placeholder:text-[var(--text-faint)] transition-colors focus:border-[var(--accent)] focus:bg-white focus:outline-none sm:text-[12px] ${
                   searchQuery ? "pr-10" : "pr-4 sm:pr-14"
@@ -313,12 +339,12 @@ export function App() {
                   }
                   title={`Ingestion watcher — ${labelText}`}
                   onClick={() => setWatcherPanelOpen((prev) => !prev)}
-                  className={`vk-btn vk-btn-ghost hidden h-8 min-h-0 px-2.5 text-[11px] xl:inline-flex ${
+                  className={`vk-btn vk-btn-ghost utility-toggle h-8 min-h-0 px-2.5 text-[11px] ${
                     watcherPanelOpen ? "bg-[var(--bg-subtle)] text-[var(--text-primary)]" : ""
                   }`}
                 >
                   <span className={`vk-status-dot ${dotCls}`} aria-hidden="true" />
-                  <span className="whitespace-nowrap font-mono tabular-nums">{labelText}</span>
+                  <Radio size={15} aria-hidden="true" /><span className="hidden whitespace-nowrap md:inline">{labelText}</span>
                   {failedCount > 0 && (
                     <span className="font-mono text-[10px] font-semibold text-[var(--danger)] tabular-nums">
                       {failedCount} failed
@@ -370,13 +396,13 @@ export function App() {
                   aria-label={`${text}${modelDetail}`}
                   title={`${text}${modelDetail}`}
                   onClick={() => setNarratorPanelOpen((prev) => !prev)}
-                  className={`vk-btn vk-btn-ghost hidden h-8 min-h-0 px-2.5 text-[11px] xl:inline-flex ${
+                  className={`vk-btn vk-btn-ghost utility-toggle h-8 min-h-0 px-2.5 text-[11px] ${
                     narratorPanelOpen ? "bg-[var(--bg-subtle)] text-[var(--text-primary)]" : ""
                   }`}
                 >
                   <span className={`vk-status-dot ${dotCls}`} aria-hidden="true" />
-                  <Sparkles className="h-3 w-3 text-[var(--accent)]" aria-hidden="true" />
-                  <span className="max-w-[12rem] truncate whitespace-nowrap">{text}</span>
+                  <Headphones className="h-4 w-4" aria-hidden="true" />
+                  <span className="hidden max-w-[12rem] truncate whitespace-nowrap md:inline">{text}</span>
                 </button>
               );
             })()}
@@ -384,25 +410,23 @@ export function App() {
         </header>
 
         <main className="mx-auto w-full max-w-[1320px] flex-1 space-y-5 px-4 py-5 sm:px-6 lg:px-8 lg:py-6">
-          <RunIntakeBar
+          {!inPractice && !runsQ.isLoading && <RunIntakeBar
             activeRun={activeRun}
-            totalRuns={runs.length}
+            projection={projection}
+            onReviewSegment={(id) => {
+              setSelectedSegmentId(id);
+              setActiveSection("attributions");
+            }}
             stepM={stepM}
             onChangeStepM={setStepM}
-            onSelectRun={(runId) => {
-              setAnalyzeError(null);
-              setSelectedRunId(runId);
-            }}
+            onSelectRun={openLap}
             onError={setBannerError}
-          />
+          />}
 
           {watcherPanelOpen && watcherQ.data && (
             <WatcherManagerPanel
               status={watcherQ.data}
-              onSelectRun={(runId) => {
-                setAnalyzeError(null);
-                setSelectedRunId(runId);
-              }}
+              onSelectRun={openLap}
               onClose={() => setWatcherPanelOpen(false)}
             />
           )}
@@ -424,7 +448,7 @@ export function App() {
             />
           )}
 
-          {activeSection !== "overview" && (
+          {!inPractice && activeSection !== "overview" && (
             <div className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-2">
               <span className="vk-eyebrow">
                 Workspace <span className="px-1 text-[var(--text-faint)]">/</span>{" "}
@@ -435,7 +459,7 @@ export function App() {
                 onClick={() => setActiveSection("overview")}
                 className="vk-btn vk-btn-ghost vk-btn-xs text-[var(--accent)]"
               >
-                Show all overview cards
+                Back to lap review
               </button>
             </div>
           )}
@@ -482,43 +506,12 @@ export function App() {
             </div>
           )}
 
-          {!selectedRunId ? (
-            <div
-              role="status"
-              className="vk-card border-dashed border-[var(--border-strong)] px-6 py-10 sm:px-10 sm:py-12"
-            >
-              <div className="mx-auto max-w-2xl">
-                <div className="vk-eyebrow">No run selected</div>
-                <h2 className="mt-2 text-[22px] font-semibold tracking-[-0.02em] text-[var(--text-primary)]">
-                  Start with a run
-                </h2>
-                <p className="vk-prose mt-2 max-w-xl text-[13px] leading-relaxed text-[var(--text-secondary)]">
-                  Seed the deterministic Trackmania proving circuit, or ingest an Openplanet
-                  JSONL / TMDojo CSV capture to begin alignment, attribution, and hypothesis
-                  verification.
-                </p>
-                <div className="mt-7 grid grid-cols-2 gap-x-6 gap-y-5 border-t border-[var(--border-subtle)] pt-5 text-left sm:grid-cols-4">
-                  {[
-                    ["01", "Ingest", "Canonical 60 Hz schema"],
-                    ["02", "Analyze", "Arc-length track alignment"],
-                    ["03", "Diagnose", "Ranked causal attributions"],
-                    ["04", "Verify", "Empirical 95% noise gate"],
-                  ].map(([num, title, desc]) => (
-                    <div key={title} className="border-l border-[var(--border-subtle)] pl-3">
-                      <div className="font-mono text-[10px] font-medium text-[var(--text-faint)]">
-                        {num}
-                      </div>
-                      <div className="mt-1 text-[12px] font-semibold text-[var(--text-primary)]">
-                        {title}
-                      </div>
-                      <div className="mt-0.5 text-[11px] leading-snug text-[var(--text-muted)]">
-                        {desc}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
+          {inPractice ? (
+            <Suspense fallback={<div role="status" className="vk-skeleton h-24 p-5">Loading practice…</div>}>
+              <PracticeWorkspace onReviewRun={openLap} runs={runs} groups={groups} activeRun={activeRun} initialContext={selectedCompKey ?? activeCompKey} />
+            </Suspense>
+          ) : !selectedRunId ? (
+            runsQ.isLoading && <p role="status">Loading laps…</p>
           ) : projQ.isLoading ? (
             <div className="space-y-4" aria-busy="true" aria-label="Loading spatial projection">
               <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
@@ -550,22 +543,21 @@ export function App() {
           ) : projection ? (
             <>
               {!projection.track && showTelemetry && (
-                <div role="status" className="vk-alert vk-alert-warning">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <div role="status" className="vk-alert vk-alert-info">
+                  <Flag className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>
-                    No comparable reference runs found for comparability key{" "}
+                    Import a reference from the same map and ruleset to compare racing lines. Context{" "}
                     <span className="font-mono font-semibold">
                       {projection.run.comparability_key}
                     </span>
-                    . Ingest at least one reference run on this map/ruleset to align and
-                    visualize trajectories.
+                    .
                   </span>
                 </div>
               )}
 
               {projection.track && showTelemetry && (
-                <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-                  <div className="min-w-0 xl:col-span-7">
+                <div className="comparison-sheet">
+                  <div className="min-w-0">
                     {projection.aligned && (
                       <SpatialTelemetryCharts
                         aligned={projection.aligned}
@@ -577,7 +569,7 @@ export function App() {
                       />
                     )}
                   </div>
-                  <div className="min-w-0 xl:col-span-5">
+                  <div className="min-w-0">
                     <TrackCorridorMap
                       track={projection.track}
                       aligned={projection.aligned}
@@ -621,6 +613,7 @@ export function App() {
                   hypotheses={orderedHypotheses}
                   comparablePlayerRuns={comparablePlayerRuns}
                   selectedSegmentId={selectedSegmentId}
+                  onClearSegment={() => setSelectedSegmentId(null)}
                   narrationsByHypothesis={narrationsByHypothesis}
                   onNarrateHypothesis={(hid, force) => void handleNarrateHypothesis(hid, Boolean(force))}
                   narratingHypothesisId={narratingHypId}
