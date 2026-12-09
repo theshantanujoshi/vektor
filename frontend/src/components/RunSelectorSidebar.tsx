@@ -6,9 +6,9 @@ import {
   Database,
   FlaskConical,
   LayoutDashboard,
+  ListChecks,
   ShieldAlert,
   Trophy,
-  User,
   X,
 } from "lucide-react";
 import type { ComparabilityGroupDTO, RunSummaryDTO } from "../types/vektor";
@@ -18,6 +18,7 @@ export type DashboardSection =
   | "telemetry"
   | "attributions"
   | "hypotheses"
+  | "practice"
   | "history";
 
 interface RunSelectorSidebarProps {
@@ -40,20 +41,10 @@ interface RunSelectorSidebarProps {
 
 function VektorMark() {
   return (
-    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] bg-[var(--text-primary)] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]">
-      <svg
-        viewBox="0 0 24 24"
-        className="h-4 w-4"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M4 17c3-9 8-11 16-9" />
-        <path d="M5 17c4-5 8-6 15-4" stroke="#8C9BFF" />
-        <circle cx="12" cy="9" r="2" fill="currentColor" stroke="none" />
+    <span className="vektor-mark">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path fill="currentColor" d="M2 8h7l5 12L24 8h7L14 28z" />
+        <path fill="currentColor" d="M13 8h7l-5 6z" opacity=".7" />
       </svg>
     </span>
   );
@@ -87,14 +78,16 @@ export function RunSelectorSidebar({
     );
   });
 
+  filtered.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+
   const navItems: {
     id: DashboardSection;
     label: string;
     icon: typeof LayoutDashboard;
     badge?: number;
   }[] = [
-    { id: "overview", label: "Overview", icon: LayoutDashboard },
-    { id: "telemetry", label: "Corridor & Telemetry", icon: Compass },
+    { id: "overview", label: "Lap review", icon: LayoutDashboard },
+    { id: "telemetry", label: "Track & telemetry", icon: Compass },
     {
       id: "attributions",
       label: "Attributions",
@@ -107,6 +100,7 @@ export function RunSelectorSidebar({
       icon: FlaskConical,
       badge: hypothesisCount > 0 ? hypothesisCount : undefined,
     },
+    { id: "practice", label: "Practice", icon: ListChecks },
     { id: "history", label: "History & Licensing", icon: BookOpen },
   ];
 
@@ -127,14 +121,7 @@ export function RunSelectorSidebar({
       <div className="flex h-14 items-center justify-between border-b border-[var(--border-subtle)] px-4">
         <div className="flex min-w-0 items-center gap-2.5">
           <VektorMark />
-          <div className="min-w-0">
-            <div className="truncate text-[13.5px] font-semibold tracking-[-0.015em] text-[var(--text-primary)]">
-              Vektor
-            </div>
-            <div className="truncate text-[10px] font-medium uppercase tracking-[0.07em] text-[var(--text-muted)]">
-              Analysis workstation
-            </div>
-          </div>
+          <span className="vektor-wordmark">vektor</span>
         </div>
         {onCloseMobile && (
           <button
@@ -149,7 +136,6 @@ export function RunSelectorSidebar({
       </div>
 
       <nav aria-label="Workspace views" className="px-3 pb-2 pt-4">
-        <div className="vk-eyebrow px-2 pb-2">Workspace</div>
         <ul role="list" className="space-y-0.5">
           {navItems.map((item) => {
             const Icon = item.icon;
@@ -180,7 +166,7 @@ export function RunSelectorSidebar({
                       }`}
                       aria-hidden="true"
                     />
-                    <span className="truncate">{item.label}</span>
+                    <span className="truncate py-0.5 leading-snug">{item.label}</span>
                   </span>
                   {item.badge !== undefined && (
                     <span
@@ -201,7 +187,7 @@ export function RunSelectorSidebar({
       <div className="border-t border-[var(--border-subtle)] px-3 pb-2.5 pt-3">
         <div className="flex items-center justify-between px-2">
           <h2 className="vk-eyebrow">
-            Runs <span className="ml-1 font-mono text-[10px] text-[var(--text-faint)]">{filtered.length}</span>
+            Lap library <span className="ml-1 font-mono text-[10px] text-[var(--text-faint)]">{filtered.length}</span>
           </h2>
           <Activity className="h-3.5 w-3.5 text-[var(--text-faint)]" aria-hidden="true" />
         </div>
@@ -209,7 +195,7 @@ export function RunSelectorSidebar({
           htmlFor="comp-filter"
           className="mt-2 block px-2 text-[10.5px] font-medium text-[var(--text-muted)]"
         >
-          Comparability context
+          Map and ruleset
         </label>
         <select
           id="comp-filter"
@@ -217,7 +203,7 @@ export function RunSelectorSidebar({
           onChange={(e) => onSelectCompKey(e.target.value || null)}
           className="vk-select mt-1 h-8 min-h-0 px-2 text-[11px]"
         >
-          <option value="">All contexts ({groups.length})</option>
+          <option value="">All tracks ({groups.length})</option>
           {groups.map((g) => (
             <option key={g.comparability_key} value={g.comparability_key}>
               {g.map_or_seed} • {g.ruleset} ({g.player_run_count}P / {g.reference_run_count}R)
@@ -240,7 +226,7 @@ export function RunSelectorSidebar({
           >
             {normalizedQuery
               ? `No runs match "${searchQuery}".`
-              : "No runs stored yet. Seed the baseline suite or upload telemetry."}
+              : "No saved laps in this view."}
           </div>
         ) : (
           <ul role="list" className="space-y-0.5">
@@ -252,6 +238,7 @@ export function RunSelectorSidebar({
                   <button
                     type="button"
                     aria-current={active ? "true" : undefined}
+                    title={run.run_id}
                     onClick={() => {
                       onSelectRun(run.run_id);
                       onCloseMobile?.();
@@ -268,37 +255,12 @@ export function RunSelectorSidebar({
                         className="absolute left-0 top-1/2 h-7 w-[2px] -translate-y-1/2 rounded-full bg-[var(--accent)]"
                       />
                     )}
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex min-w-0 items-center gap-1.5 text-[10.5px] font-medium text-[var(--text-primary)]">
-                        {run.is_reference ? (
-                          <Trophy
-                            strokeWidth={1.8}
-                            className="h-3 w-3 shrink-0 text-[var(--warning)]"
-                            aria-hidden="true"
-                          />
-                        ) : (
-                          <User
-                            strokeWidth={1.8}
-                            className={`h-3 w-3 shrink-0 ${
-                              active ? "text-[var(--accent)]" : "text-[var(--text-faint)]"
-                            }`}
-                            aria-hidden="true"
-                          />
-                        )}
-                        <span className="truncate font-mono">{run.run_id}</span>
-                      </span>
-                      <span className="shrink-0 font-mono text-[11px] font-semibold tabular-nums text-[var(--text-primary)]">
-                        {secs}s
-                      </span>
+                    <div className="library-lap">
+                      <strong>{secs}<small> s</small></strong>
+                      <span>{run.is_reference && <Trophy size={12} aria-hidden="true" />}{run.is_reference ? "Reference" : run.player_id}</span>
                     </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-[18px] text-[9.5px] font-medium uppercase tracking-[0.04em]">
-                      <span
-                        className={
-                          run.is_reference ? "text-[var(--warning)]" : "text-[var(--text-muted)]"
-                        }
-                      >
-                        {run.is_reference ? "Reference" : "Player"}
-                      </span>
+                    <div className="library-meta">
+                      <time dateTime={run.created_at}>{new Date(run.created_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</time>
                       {run.has_attributions && (
                         <span className="inline-flex items-center gap-1 text-[var(--success)]">
                           <span className="h-1 w-1 rounded-full bg-[var(--success)]" aria-hidden="true" />
@@ -332,7 +294,7 @@ export function RunSelectorSidebar({
           </div>
         )}
         <div className="mt-1 text-[9.5px] font-medium uppercase tracking-[0.06em] text-[var(--text-faint)]">
-          M1–M3 · local-first
+          M1–M4 · local-first
         </div>
       </div>
     </aside>
