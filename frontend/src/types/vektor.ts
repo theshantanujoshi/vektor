@@ -37,6 +37,8 @@ export interface RunSummaryDTO {
   valid_run: boolean;
   completed: boolean;
   respawn_count: number;
+  curation_status?: "active" | "excluded" | "deleting";
+  inferred_wall_impact_count?: number;
   observation_count: number;
   event_count: number;
   decision_count: number;
