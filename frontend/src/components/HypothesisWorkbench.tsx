@@ -11,11 +11,14 @@ import { ApiClientError } from "../api/client";
 import { useSeedSyntheticMutation, useVerifyMutation } from "../api/queries";
 import type { CoachingHypothesis, NarrationRecord, RunSummaryDTO } from "../types/vektor";
 import { NarratorCard } from "./NarratorCard";
+import { segmentLabel } from "./segmentLabel";
+import "./comparison.css";
 
 interface HypothesisWorkbenchProps {
   hypotheses: CoachingHypothesis[];
   comparablePlayerRuns: RunSummaryDTO[];
   selectedSegmentId: string | null;
+  onClearSegment?: () => void;
   narrationsByHypothesis?: Record<string, NarrationRecord[]>;
   onNarrateHypothesis?: (hypothesisId: string, force?: boolean) => void;
   narratingHypothesisId?: string | null;
@@ -61,6 +64,7 @@ export function HypothesisWorkbench({
   hypotheses,
   comparablePlayerRuns,
   selectedSegmentId,
+  onClearSegment,
   narrationsByHypothesis = {},
   onNarrateHypothesis,
   narratingHypothesisId = null,
@@ -73,7 +77,6 @@ export function HypothesisWorkbench({
   const visibleHyps = selectedSegmentId
     ? hypotheses.filter((h) => h.segment_id === selectedSegmentId)
     : hypotheses;
-  const displayHyps = visibleHyps.length > 0 ? visibleHyps : hypotheses;
 
   useEffect(() => {
     const validIds = new Set(comparablePlayerRuns.map((r) => r.run_id));
@@ -109,21 +112,18 @@ export function HypothesisWorkbench({
   };
 
   return (
-    <section aria-label="Falsifiable coaching hypothesis workbench" className="vk-card p-5">
+    <section aria-label="Falsifiable coaching hypothesis workbench" className="analysis-section">
       <div className="vk-card-header">
         <div className="min-w-0">
-          <span className="vk-eyebrow">Hypothesis workbench</span>
-          <h2 className="vk-card-title mt-1">Falsifiable hypotheses</h2>
+          <h2>Next attempt</h2>
           <p className="vk-card-subtitle">
-            Test compliance against the empirical 95% baseline noise gate. Verification is
-            deterministic; the coach only explains the outcome.
+            Test a coaching hypothesis against comparable follow-up laps.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="hidden text-[9.5px] font-semibold uppercase tracking-[0.07em] text-[var(--text-faint)] sm:inline">
-            Generate practice run
-          </span>
+        <details className="sample-followups">
+          <summary>Sample follow-up laps</summary>
+          <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => handleGenerateFollowup("followup_complied")}
@@ -154,7 +154,8 @@ export function HypothesisWorkbench({
             <span className="h-1.5 w-1.5 rounded-full bg-[var(--danger)]" aria-hidden="true" />
             Refuted line
           </button>
-        </div>
+          </div>
+        </details>
       </div>
 
       {errorMsg && (
@@ -163,12 +164,16 @@ export function HypothesisWorkbench({
         </div>
       )}
 
-      {displayHyps.length === 0 ? (
+      {selectedSegmentId && <div className="mt-3 flex items-baseline justify-between gap-2">
+        <h3 className="font-semibold">{segmentLabel(selectedSegmentId)}</h3>
+        {onClearSegment && <button type="button" className="segment-reset" onClick={onClearSegment}>Show whole lap</button>}
+      </div>}
+      {visibleHyps.length === 0 ? (
         <div
           role="status"
           className="mt-4 rounded-[var(--radius-control)] border border-dashed border-[var(--border-strong)] bg-[var(--bg-well)] px-4 py-8 text-center text-[11.5px] text-[var(--text-secondary)]"
         >
-          No coaching hypotheses generated for this run yet.
+          {selectedSegmentId ? "No coaching hypotheses for this segment." : "No coaching hypotheses generated for this run yet."}
         </div>
       ) : (
         <div className="mt-4">
@@ -192,8 +197,7 @@ export function HypothesisWorkbench({
             </div>
             {comparablePlayerRuns.length === 0 ? (
               <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
-                Seed a practice scenario above or upload a follow-up run with matching
-                comparability context.
+                Import a follow-up lap on the same track and ruleset, or try a sample follow-up.
               </p>
             ) : (
               <div className="flex flex-wrap gap-1.5">
@@ -228,7 +232,7 @@ export function HypothesisWorkbench({
           </div>
 
           <div className="divide-y divide-[var(--border-subtle)]">
-            {displayHyps.map((hyp) => {
+            {visibleHyps.map((hyp) => {
               const vm = VERDICT_META[hyp.status];
               const VerdictIcon = vm.icon;
               const ev = hyp.evaluation_summary;
@@ -246,7 +250,7 @@ export function HypothesisWorkbench({
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono text-[11.5px] font-semibold text-[var(--accent)]">
-                        {hyp.segment_id}
+                        {segmentLabel(hyp.segment_id)}
                       </span>
                       <span className={`vk-chip ${vm.style}`}>
                         <VerdictIcon className="h-3 w-3" aria-hidden="true" />
@@ -293,7 +297,7 @@ export function HypothesisWorkbench({
                     {hyp.recommended_drill}
                   </p>
 
-                  <div className="vk-scroll-x mt-3">
+                  <div className="vk-scroll-x mt-3" role="region" aria-label="Hypothesis targets" tabIndex={0}>
                     <table className="vk-table min-w-[520px]">
                       <thead>
                         <tr>

@@ -6,6 +6,8 @@ import type {
   RunSummaryDTO,
 } from "../types/vektor";
 import { NarratorCard } from "./NarratorCard";
+import { segmentLabel } from "./segmentLabel";
+import "./comparison.css";
 
 interface AttributionPanelProps {
   run: RunSummaryDTO;
@@ -56,17 +58,18 @@ export function AttributionPanel({
   isNarrating = false,
   narrateError = null,
 }: AttributionPanelProps) {
-  const totalPositiveMed = attributions.reduce(
+  const visible = selectedSegmentId ? attributions.filter((a) => a.segment_id === selectedSegmentId) : attributions;
+  const primary = attributions.filter((a) => a.rank === 1);
+  const totalPositiveMed = primary.reduce(
     (acc, a) => acc + Math.max(0, a.deficit_ms_median),
     0,
   );
 
   return (
-    <section aria-label="Ranked performance attribution hypotheses" className="vk-card p-5">
+    <section aria-label="Ranked performance attribution hypotheses" className="analysis-section">
       <div className="vk-card-header">
         <div className="min-w-0">
-          <span className="vk-eyebrow">Attribution</span>
-          <h2 className="vk-card-title mt-1">Where time was lost</h2>
+          <h2>Where time was lost</h2>
           {report ? (
             <p className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[11px] text-[var(--text-muted)]">
               <span>Total gap vs matched reference</span>
@@ -83,7 +86,7 @@ export function AttributionPanel({
             </p>
           ) : (
             <p className="vk-card-subtitle">
-              Run deterministic attribution against comparable reference runs.
+              Compare the lap with its references to identify the strongest explanations.
             </p>
           )}
         </div>
@@ -151,7 +154,12 @@ export function AttributionPanel({
         </div>
       ) : (
         <div className="mt-4">
-          {totalPositiveMed > 0 && (
+          {selectedSegmentId && <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="font-semibold">{segmentLabel(selectedSegmentId)}</h3>
+            <button type="button" className="segment-reset" onClick={() => onSelectSegment(selectedSegmentId)}>Show whole lap</button>
+          </div>}
+          {selectedSegmentId && visible.length === 0 && <p role="status" className="segment-empty">No loss was attributed to this segment.</p>}
+          {!selectedSegmentId && totalPositiveMed > 0 && (
             <div className="mb-3 border-b border-[var(--border-subtle)] pb-3.5">
               <div className="mb-2 flex items-center justify-between text-[10.5px] font-medium text-[var(--text-muted)]">
                 <span>Deficit share by segment</span>
@@ -164,7 +172,7 @@ export function AttributionPanel({
                 role="img"
                 aria-label="Share of total time deficit by segment"
               >
-                {attributions.map((attr, idx) => {
+                {primary.map((attr, idx) => {
                   const pct = Math.max(0, attr.deficit_ms_median) / totalPositiveMed;
                   if (pct <= 0) return null;
                   return (
@@ -185,7 +193,7 @@ export function AttributionPanel({
           )}
 
           <div className="divide-y divide-[var(--border-subtle)]">
-            {attributions.map((attr, idx) => {
+            {visible.map((attr, idx) => {
               const badge = SUPPORT_BADGES[attr.support_label];
               const isSelected = selectedSegmentId === attr.segment_id;
               const carryMs = attr.evidence_metrics.carryover_ms;
@@ -217,9 +225,11 @@ export function AttributionPanel({
                       <button
                         type="button"
                         onClick={() => onSelectSegment(attr.segment_id)}
+                        aria-pressed={isSelected}
+                        title={attr.segment_id}
                         className="font-mono text-[11.5px] font-semibold text-[var(--accent)] hover:underline"
                       >
-                        {attr.segment_id}
+                        {segmentLabel(attr.segment_id)}
                       </button>
                       <span className={`vk-chip ${badge.style}`}>
                         {attr.rank === 1 ? (
@@ -230,7 +240,7 @@ export function AttributionPanel({
                         {badge.label}
                       </span>
                       <span className="rounded-[4px] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--text-secondary)]">
-                        {attr.primary_factor}
+                        {attr.primary_factor.replaceAll("_", " ")}
                       </span>
                     </div>
 
@@ -248,15 +258,6 @@ export function AttributionPanel({
                     {attr.explanation_summary}
                   </p>
 
-                  <div
-                    className={`mt-2 font-mono text-[10.5px] tabular-nums text-[var(--text-muted)] ${isSelected ? "pl-3" : ""}`}
-                  >
-                    Onset: s={attr.onset_s_m.toFixed(1)}m{" "}
-                    <span className="font-sans">
-                      ({attr.onset_offset_before_segment_m.toFixed(1)} m before segment entry)
-                    </span>
-                  </div>
-
                   <dl className={`mt-2.5 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3 ${isSelected ? "pl-3" : ""}`}>
                     <div>
                       <dt className="vk-stat-label">Confidence</dt>
@@ -273,9 +274,9 @@ export function AttributionPanel({
                     <div>
                       <dt className="vk-stat-label">Onset</dt>
                       <dd className="mt-0.5 font-mono text-[11px] font-medium tabular-nums text-[var(--text-primary)]">
-                        s={attr.onset_s_m.toFixed(1)} m{" "}
+                        {attr.onset_s_m.toFixed(1)} m{" "}
                         <span className="font-normal text-[var(--text-muted)]">
-                          ({attr.onset_offset_before_segment_m.toFixed(1)} m pre-entry)
+                          ({attr.onset_offset_before_segment_m.toFixed(1)} m before segment entry)
                         </span>
                       </dd>
                     </div>
