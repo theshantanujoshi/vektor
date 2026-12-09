@@ -1,10 +1,13 @@
-import { useId, useMemo } from "react";
+import { useMemo } from "react";
 import type {
   AlignedSeriesDTO,
   PerformanceAttribution,
   TrackCorridorDTO,
 } from "../types/vektor";
 import { findNearestGridIndex } from "../hooks/useSyncedProgress";
+
+import { segmentLabel } from "./segmentLabel";
+import "./comparison.css";
 
 interface TrackCorridorMapProps {
   track: TrackCorridorDTO;
@@ -24,7 +27,6 @@ const SURFACE_COLORS: Record<string, string> = {
   plastic: "#be185d",
 };
 
-const LINE_COLORS = ["#b45309", "#0f766e", "#0369a1"];
 
 export function TrackCorridorMap({
   track,
@@ -35,13 +37,14 @@ export function TrackCorridorMap({
   selectedSegmentId,
   onSelectSegment,
 }: TrackCorridorMapProps) {
-  const gridPatternId = useId();
   const width = 540;
   const height = 340;
   const pad = 20;
 
   const projection = useMemo(() => {
     const allPts: [number, number][] = [
+      ...track.centerline_xz,
+      ...track.valid_lines.flatMap((line) => line.points_xz),
       ...track.left_boundary_xz,
       ...track.right_boundary_xz,
       ...(aligned?.player_xz ?? []),
@@ -107,251 +110,131 @@ export function TrackCorridorMap({
         const idx = findNearestGridIndex(track.s_grid_m, a.onset_s_m);
         if (idx === null) return null;
         const pt = aligned?.player_xz[idx] ?? track.centerline_xz[idx];
+        if (!pt) return null;
         const [sx, sy] = projection.toSvg(pt);
         return { id: a.attribution_id, seg: a.segment_id, s: a.onset_s_m, sx, sy };
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);
   }, [attributions, track, aligned, projection]);
 
-  const handleSvgMove = (e: React.PointerEvent<SVGSVGElement>) => {
+  const segment = track.segments.find((item) => item.segment_id === selectedSegmentId);
+  const segmentIndex = segment ? findNearestGridIndex(track.s_grid_m, (segment.s_start_m + segment.s_end_m) / 2) : null;
+  const marked = segmentIndex !== null ? track.centerline_xz[segmentIndex] : null;
+  const mark = marked ? projection.toSvg(marked) : null;
+  const segmentPaths = useMemo(() => track.segments.map((seg) => {
+    const points = track.centerline_xz.filter((_, i) => track.s_grid_m[i] >= seg.s_start_m && track.s_grid_m[i] <= seg.s_end_m);
+    return { segment: seg, points: toPointsAttr(points) };
+  }), [track, projection]);
+
+  const nearestDistance = (e: React.MouseEvent<SVGSVGElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-    const px = ((e.clientX - rect.left) / rect.width) * width;
-    const py = ((e.clientY - rect.top) / rect.height) * height;
-    let bestIdx = 0;
-    let bestDist = Infinity;
-    for (let i = 0; i < track.centerline_xz.length; i += 2) {
-      const [sx, sy] = projection.toSvg(track.centerline_xz[i]);
+    const scale = Math.min(rect.width / width, rect.height / height);
+    if (!scale) return null;
+    // Account for viewBox letterboxing inside the diagram.
+    const px = (e.clientX - rect.left - (rect.width - width * scale) / 2) / scale;
+    const py = (e.clientY - rect.top - (rect.height - height * scale) / 2) / scale;
+    let bestIdx = -1;
+    let bestDist = (20 / scale) ** 2;
+    track.centerline_xz.forEach((point, index) => {
+      const [sx, sy] = projection.toSvg(point);
       const d = (sx - px) ** 2 + (sy - py) ** 2;
       if (d < bestDist) {
         bestDist = d;
-        bestIdx = i;
+        bestIdx = index;
       }
-    }
-    onHoverS(track.s_grid_m[bestIdx] ?? null);
+    });
+    return track.s_grid_m[bestIdx] ?? null;
   };
 
-  const startPoint = projection.toSvg(track.centerline_xz[0]);
-  const finishPoint = projection.toSvg(track.centerline_xz[track.centerline_xz.length - 1]);
-  const preFinishPoint = projection.toSvg(
-    track.centerline_xz[Math.max(0, track.centerline_xz.length - 3)],
-  );
-  const finishAngle =
-    (Math.atan2(finishPoint[1] - preFinishPoint[1], finishPoint[0] - preFinishPoint[0]) * 180) /
-    Math.PI;
-
+  const start = track.centerline_xz[0];
+  const end = track.centerline_xz.at(-1);
+  const startPoint = start && projection.toSvg(start);
+  const finishPoint = end && projection.toSvg(end);
+  const refPaths = useMemo(() => track.valid_lines.map((line) => ({
+    id: line.line_id, points: toPointsAttr(line.points_xz),
+  })), [track, projection]);
+  const playerPath = useMemo(() => aligned ? toPointsAttr(aligned.player_xz) : null, [aligned, projection]);
+  const markLabel = segment ? segmentLabel(segment.segment_id) : "";
   return (
-    <section
-      aria-label="2D Track Corridor and Valid Racing Lines"
-      className="vk-card flex h-full flex-col p-5"
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <span className="vk-eyebrow">Track corridor</span>
-          <h2 className="vk-card-title mt-1">Valid racing lines</h2>
-          <p className="mt-0.5 font-mono text-[10.5px] tabular-nums text-[var(--text-muted)]">
-            {track.map_or_seed} · {track.total_length_m.toFixed(0)} m ·{" "}
-            {track.valid_lines.length} reference cluster{track.valid_lines.length === 1 ? "" : "s"}
-          </p>
-        </div>
-        <span className="vk-chip vk-chip-neutral shrink-0">2D projection</span>
+    <section aria-label="2D Track Corridor and Valid Racing Lines" className="route-pane">
+      <div className="comparison-pane-header">
+        <h2>Track map</h2><span className="route-length">{track.total_length_m.toLocaleString(undefined, {maximumFractionDigits: 0})} m</span>
       </div>
-
-      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[10px] font-medium text-[var(--text-muted)]">
-        <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-4 rounded-[2px] border border-[#aeb7c6] bg-[#e7ebf2]" />
-          Corridor
-        </span>
-        {track.valid_lines.map((line, i) => (
-          <span key={line.line_id} className="inline-flex items-center gap-1.5 font-mono">
-            <span
-              className="h-0.5 w-4 rounded-full"
-              style={{ backgroundColor: LINE_COLORS[i % LINE_COLORS.length] }}
-            />
-            {line.line_id}
-            {aligned?.matched_line_id === line.line_id ? (
-              <span className="font-sans text-[9px] font-semibold uppercase tracking-[0.05em] text-[var(--accent)]">
-                matched
-              </span>
-            ) : null}
-          </span>
-        ))}
-        {aligned && (
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-0.5 w-4 rounded-full bg-[var(--accent)]" />
-            Player
-          </span>
-        )}
-        {onsetMarkers.length > 0 && (
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full border border-white bg-[var(--warning)]" />
-            Onset
-          </span>
-        )}
-      </div>
-
-      <div className="mt-3 overflow-hidden rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-well)]">
-        <svg
-          viewBox={`0 0 ${width} ${height}`}
-          role="img"
-          aria-label="2D Track corridor and racing lines map"
-          onPointerMove={handleSvgMove}
-          onPointerLeave={() => onHoverS(null)}
-          className="h-64 w-full cursor-crosshair select-none xl:h-[300px]"
-        >
-          <defs>
-            <pattern id={gridPatternId} width="18" height="18" patternUnits="userSpaceOnUse">
-              <circle cx="1.5" cy="1.5" r="0.85" fill="#d7dce5" />
-            </pattern>
-          </defs>
-
-          <rect width={width} height={height} fill={`url(#${gridPatternId})`} />
-
-          <polygon
-            points={corridorPolygon}
-            fill="#e7ebf2"
-            stroke="#aeb7c6"
-            strokeWidth={1.2}
-            strokeLinejoin="round"
-          />
-
-          {track.segments.map((seg) => {
-            const pts = track.centerline_xz.filter((_, i) => {
-              const s = track.s_grid_m[i];
-              return s >= seg.s_start_m && s <= seg.s_end_m;
-            });
-            const isSelected = selectedSegmentId === seg.segment_id;
-            const color = SURFACE_COLORS[seg.dominant_surface] ?? "#64748b";
-            return (
-              <polyline
-                key={seg.segment_id}
-                points={toPointsAttr(pts)}
-                fill="none"
-                stroke={isSelected ? "var(--text-primary)" : color}
-                strokeWidth={isSelected ? 4 : 1.7}
-                strokeDasharray={seg.kind === "straight" ? "4 3" : undefined}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                opacity={isSelected ? 0.95 : 0.48}
-                className="cursor-pointer"
-                onClick={() => onSelectSegment(seg.segment_id)}
-              >
-                <title>{`${seg.segment_id} (${seg.kind}, ${seg.dominant_surface})`}</title>
-              </polyline>
-            );
-          })}
-
-          {track.valid_lines.map((line, idx) => (
-            <polyline
-              key={line.line_id}
-              points={toPointsAttr(line.points_xz)}
-              fill="none"
-              stroke={LINE_COLORS[idx % LINE_COLORS.length]}
-              strokeWidth={aligned?.matched_line_id === line.line_id ? 2.2 : 1.3}
-              strokeDasharray="6 3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              opacity={0.9}
-            />
+      {startPoint && finishPoint ? (
+        <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="2D Track corridor and racing lines map"
+          onPointerMove={(event) => onHoverS(nearestDistance(event))} onPointerLeave={() => onHoverS(null)}
+          onClick={(event) => {
+            const s = nearestDistance(event);
+            if (s === null) return;
+            const hit = track.segments.find((seg) => s >= seg.s_start_m && s <= seg.s_end_m);
+            if (hit) onSelectSegment(hit.segment_id);
+          }} className="route-plot">
+          <polygon points={corridorPolygon} fill="var(--bg-subtle)" stroke="var(--border-strong)" strokeWidth={1.5} />
+          {segmentPaths.map(({segment: seg, points}) => (
+            <polyline key={seg.segment_id} points={points} fill="none"
+              stroke={seg.segment_id === selectedSegmentId ? "var(--text-primary)" : SURFACE_COLORS[seg.dominant_surface] ?? "#64748b"}
+              strokeWidth={seg.segment_id === selectedSegmentId ? 7 : 1.8}
+              opacity={seg.segment_id === selectedSegmentId ? 0.35 : 0.48}
+              strokeLinecap="round" strokeLinejoin="round">
+              <title>{segmentLabel(seg.segment_id)} · {seg.dominant_surface}</title>
+            </polyline>
           ))}
-
-          {aligned && (
-            <polyline
-              points={toPointsAttr(aligned.player_xz)}
-              fill="none"
-              stroke="var(--accent)"
-              strokeWidth={2.4}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          )}
-
-          {divergencePaths.map((pts, i) => (
-            <polyline
-              key={i}
-              points={pts}
-              fill="none"
-              stroke="var(--danger)"
-              strokeWidth={3.2}
-              strokeLinecap="round"
-              opacity={0.85}
-            />
+          {refPaths.map((line, i) => (
+            <polyline key={line.id} points={line.points} fill="none" stroke="var(--text-secondary)"
+              opacity={line.id === aligned?.matched_line_id ? 1 : 0.65}
+              strokeWidth={line.id === aligned?.matched_line_id ? 2.5 : 1.7} strokeDasharray={i % 2 ? "3 4" : "6 4"}
+              strokeLinecap="round"><title>Reference {line.id}</title></polyline>
           ))}
-
+          {playerPath && <polyline points={playerPath} fill="none" stroke="var(--accent)" strokeWidth={2.6}
+            strokeLinejoin="round" strokeLinecap="round"><title>This lap</title></polyline>}
+          {divergencePaths.map((points, i) => (
+            <polyline key={i} points={points} fill="none" stroke="var(--danger)" strokeWidth={3} strokeDasharray="8 2 2 2" />
+          ))}
           {onsetMarkers.map((m) => (
-            <g key={m.id}>
-              <circle
-                cx={m.sx}
-                cy={m.sy}
-                r={5}
-                fill="var(--warning)"
-                stroke="#FFFFFF"
-                strokeWidth={2}
-              />
-              <title>{`${m.seg} deficit onset at s=${m.s.toFixed(0)}m`}</title>
-            </g>
+            <g key={m.id}><circle cx={m.sx} cy={m.sy} r={4.5} fill="var(--warning)" stroke="white" strokeWidth={1.5} />
+              <title>{segmentLabel(m.seg)} · loss begins at {Math.round(m.s)} m</title></g>
           ))}
-
-          <g pointerEvents="none">
-            <circle cx={startPoint[0]} cy={startPoint[1]} r={3.5} fill="#FFFFFF" stroke="var(--text-primary)" strokeWidth={1.5} />
-            <text x={startPoint[0] + 7} y={startPoint[1] + 3} fill="var(--text-muted)" fontSize="8" fontWeight="600" letterSpacing="0.06em">
-              START
-            </text>
-            <g transform={`translate(${finishPoint[0]},${finishPoint[1]}) rotate(${finishAngle})`}>
-              <path d="M0 0 L-8 -4 L-8 4 Z" fill="var(--text-primary)" />
-            </g>
-            <text x={finishPoint[0] - 11} y={finishPoint[1] - 8} textAnchor="end" fill="var(--text-muted)" fontSize="8" fontWeight="600" letterSpacing="0.06em">
-              FINISH
-            </text>
-          </g>
-
-          {hoverPoint && (
-            <g pointerEvents="none">
-              <circle cx={hoverPoint[0]} cy={hoverPoint[1]} r={9} fill="var(--accent)" fillOpacity={0.16} />
-              <circle
-                cx={hoverPoint[0]}
-                cy={hoverPoint[1]}
-                r={4.5}
-                fill="var(--accent)"
-                stroke="#FFFFFF"
-                strokeWidth={2}
-              />
+          <circle cx={startPoint[0]} cy={startPoint[1]} r={4} fill="white" stroke="var(--text-primary)" strokeWidth={2} />
+          <text className="route-label" x={Math.max(4, Math.min(width - 36, startPoint[0] + 7))}
+            y={Math.min(height - 2, startPoint[1] + 15)}>Start</text>
+          <rect x={finishPoint[0] - 3.5} y={finishPoint[1] - 3.5} width={7} height={7}
+            fill="var(--text-primary)" stroke="white" strokeWidth={1} />
+          <text className="route-label" x={Math.max(4, Math.min(width - 42, finishPoint[0] + 7))}
+            y={Math.max(12, finishPoint[1] - 7)}>Finish</text>
+          {mark && segment && (
+            <g className="selected-route-label">
+              <circle cx={mark[0]} cy={mark[1]} r={5} fill="white" stroke="var(--accent)" strokeWidth={2.5} />
+              <text x={mark[0] + (mark[0] > width / 2 ? -9 : 9)} y={Math.max(16, mark[1] - 8)}
+                textAnchor={mark[0] > width / 2 ? "end" : "start"}>{markLabel.length > 24 ? markLabel.slice(0, 21) + "…" : markLabel}</text>
             </g>
           )}
+          {hoverPoint && <circle cx={hoverPoint[0]} cy={hoverPoint[1]} r={5.5} fill="var(--accent)" stroke="white" strokeWidth={2} />}
         </svg>
-      </div>
-
+      ) : <p className="route-empty">Track geometry is unavailable for this reference.</p>}
+      <ul className="trace-key" aria-label="Track map lines">
+        {aligned && <li><i style={{borderColor: "var(--accent)"}} />This lap</li>}
+        {refPaths.map((line) => <li key={line.id}><i style={{borderTopStyle: "dashed"}} />
+          Reference {line.id}{line.id === aligned?.matched_line_id && refPaths.length > 1 ? " (matched)" : ""}</li>)}
+        {onsetMarkers.length > 0 && <li><i className="onset-key" />Loss onset</li>}
+        {divergencePaths.length > 0 && <li><i style={{borderColor: "var(--danger)", borderTopStyle: "dotted"}} />Divergence</li>}
+      </ul>
+      {track.segments.length > 0 && <label className="route-picker">Inspect segment
+        <select value={selectedSegmentId && track.segments.some((s) => s.segment_id === selectedSegmentId) ? selectedSegmentId : ""}
+          onChange={(event) => {
+            const id = event.target.value || selectedSegmentId;
+            if (id) onSelectSegment(id);
+          }}>
+          <option value="">Whole lap</option>{track.segments.map((seg) =>
+            <option key={seg.segment_id} value={seg.segment_id}>{segmentLabel(seg.segment_id)} · {Math.round(seg.s_start_m)}–{Math.round(seg.s_end_m)} m</option>
+          )}
+        </select>
+      </label>}
       {aligned && (
-        <div className="mt-4 grid grid-cols-3 gap-3 border-t border-[var(--border-subtle)] pt-3">
-          <div>
-            <div className="vk-stat-label">Coverage</div>
-            <div className="vk-stat-value mt-1">
-              {(aligned.coverage_ratio * 100).toFixed(0)}%{" "}
-              <span className="font-normal text-[var(--text-muted)]">
-                ({aligned.covered_s_max_m.toFixed(0)} m)
-              </span>
-            </div>
-            <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
-              <div
-                className="h-full rounded-full bg-[var(--accent)]"
-                style={{ width: `${Math.min(100, aligned.coverage_ratio * 100).toFixed(1)}%` }}
-              />
-            </div>
-          </div>
-          <div>
-            <div className="vk-stat-label">Matched line</div>
-            <div className="vk-stat-value mt-1 truncate">{aligned.matched_line_id}</div>
-          </div>
-          <div>
-            <div className="vk-stat-label">Divergences</div>
-            <div className="vk-stat-value mt-1">
-              {aligned.route_divergences.length}{" "}
-              <span className="font-normal text-[var(--text-muted)]">
-                interval{aligned.route_divergences.length === 1 ? "" : "s"}
-              </span>
-            </div>
-          </div>
-        </div>
+        <dl className="route-stats">
+          <div><dt>Coverage</dt><dd>{Math.round(aligned.coverage_ratio * 100)}% <small>({Math.round(aligned.covered_s_max_m)} m)</small></dd></div>
+          <div><dt>Matched line</dt><dd>{aligned.matched_line_id}</dd></div>
+          <div><dt>Divergences</dt><dd>{aligned.route_divergences.length}</dd></div>
+        </dl>
       )}
     </section>
   );
