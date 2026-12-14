@@ -1,3 +1,4 @@
+import { lapLabel, readableText } from "./displayLabels";
 import { useEffect, useState } from "react";
 import {
   CheckCircle2,
@@ -219,10 +220,7 @@ export function HypothesisWorkbench({
                         className="vk-checkbox"
                       />
                       <span className="truncate">
-                        {r.run_id}{" "}
-                        <span className="font-normal text-[var(--text-muted)]">
-                          ({(r.total_time_ms / 1000).toFixed(3)}s)
-                        </span>
+                        {lapLabel(r, comparablePlayerRuns)}
                       </span>
                     </label>
                   );
@@ -290,11 +288,11 @@ export function HypothesisWorkbench({
                   </div>
 
                   <p className="vk-prose mt-2.5 max-w-[70ch] text-[12.5px] font-medium leading-relaxed text-[var(--text-primary)]">
-                    {hyp.statement}
+                    {readableText(hyp.statement)}
                   </p>
                   <p className="vk-prose mt-1 max-w-[70ch] text-[11.5px] leading-relaxed text-[var(--text-secondary)]">
                     <strong className="font-semibold text-[var(--text-primary)]">Drill:</strong>{" "}
-                    {hyp.recommended_drill}
+                    {readableText(hyp.recommended_drill)}
                   </p>
 
                   <div className="vk-scroll-x mt-3" role="region" aria-label="Hypothesis targets" tabIndex={0}>

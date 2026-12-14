@@ -1,3 +1,5 @@
+import { lapLabel, readableText } from "./displayLabels";
+import { segmentLabel } from "./segmentLabel";
 import { useState } from "react";
 import { practiceApi, usePracticeAction, usePracticeQuery, usePracticeSessions, type PracticeScope } from "../api/practice";
 import type { CoachingHypothesis, RunSummaryDTO } from "../types/vektor";
@@ -31,7 +33,7 @@ export function PracticeCohorts({ scope, runs }: { scope: PracticeScope; runs: R
           <label className="vk-label">
             Hypothesis
             <select className="vk-select mt-1" value={selected.hypothesis_id} onChange={(event) => setSelection(event.target.value)}>
-              {candidates.map((item) => <option key={item.hypothesis_id} value={item.hypothesis_id}>{item.segment_id} · {item.statement}</option>)}
+              {candidates.map((item) => <option key={item.hypothesis_id} value={item.hypothesis_id}>{segmentLabel(item.segment_id)} · {readableText(item.statement)}</option>)}
             </select>
           </label>
           <CohortEditor key={selected.hypothesis_id} scope={scope} hypothesis={selected} runs={runs} />
@@ -72,7 +74,7 @@ function CohortEditor({ scope, hypothesis, runs }: {
     <div className="space-y-3">
       <div className="flex flex-wrap items-start gap-2">
         <span className="vk-chip vk-chip-neutral">{verdictLabels[status]}</span>
-        <p className="min-w-0 flex-1 break-words text-xs leading-relaxed text-[var(--text-secondary)]">{hypothesis.statement}</p>
+        <p className="min-w-0 flex-1 break-words text-xs leading-relaxed text-[var(--text-secondary)]">{readableText(hypothesis.statement)}</p>
       </div>
       {cohort.isLoading && <PracticeLoading label="Loading cohort…" />}
       {cohort.error && <PracticeError error={cohort.error} message="The cohort could not be loaded." retry={() => void cohort.refetch()} />}
@@ -107,7 +109,7 @@ function CohortEditor({ scope, hypothesis, runs }: {
             <select className="vk-select mt-1" value={sessionId} onChange={(event) => setSelectedSession(event.target.value)} disabled={disabled || !sessions.isSuccess}>
               <option value="">No session selected</option>
               {sessions.data?.map((session) => <option key={session.session_id} value={session.session_id}>{session.title}{currentCohort?.session_ids.includes(session.session_id) ? " · linked" : ""}</option>)}
-              {sessionId && !sessions.data?.some((session) => session.session_id === sessionId) && <option value={sessionId}>{sessionId}</option>}
+              {sessionId && !sessions.data?.some((session) => session.session_id === sessionId) && <option value={sessionId}>Linked session unavailable</option>}
             </select>
           </label>
           {sessions.error && <PracticeError error={sessions.error} message="Sessions could not be loaded for this cohort." retry={() => void sessions.refetch()} />}
@@ -157,7 +159,7 @@ function CohortEditor({ scope, hypothesis, runs }: {
       {currentCohort && (
         <div className="space-y-2 border-t border-[var(--border-subtle)] pt-3">
           {currentCohort.focus_session_id && <p className="text-xs text-[var(--text-secondary)]">
-            Focused on {sessions.data?.find((item) => item.session_id === currentCohort.focus_session_id)?.title ?? currentCohort.focus_session_id}.
+            Focused on {sessions.data?.find((item) => item.session_id === currentCohort.focus_session_id)?.title ?? "the selected session"}.
           </p>}
           {staged.isLoading && <PracticeLoading label="Loading staged runs…" />}
           {staged.error && <PracticeError error={staged.error} message="Staged runs could not be loaded." retry={() => void staged.refetch()} />}
@@ -172,10 +174,10 @@ function CohortEditor({ scope, hypothesis, runs }: {
                       const include = event.target.checked;
                       action.mutate(async () => {
                         await practiceApi.stageRun(hypothesisId, run.run_id, include ? "included" : "excluded");
-                        return include ? `Staged ${run.run_id}.` : `Unstaged ${run.run_id}.`;
+                        return include ? `Staged ${lapLabel(run, runs)}.` : `Unstaged ${lapLabel(run, runs)}.`;
                       });
                     }} />
-                    {run.run_id}
+                    {lapLabel(run, runs)}
                   </label>
                 ))}
               </fieldset>

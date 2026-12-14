@@ -1,3 +1,5 @@
+import { mapLabel, readableText, referenceLabel, rulesetLabel } from "./displayLabels";
+import { segmentLabel } from "./segmentLabel";
 import { useEffect, useState } from "react";
 import { Flag, Pause, Pin, PinOff, Play, RotateCcw, Sparkles, X } from "lucide-react";
 import { ApiClientError } from "../api/client";
@@ -159,7 +161,7 @@ export function OverlayPreviewPanel({
         <div className="flex items-center gap-2">
           {preview && (
             <span className="vk-chip vk-chip-neutral font-mono font-medium">
-              {preview.brief.ruleset} · brief {preview.brief.brief_version}
+              {rulesetLabel(preview.brief.ruleset)}
             </span>
           )}
           <button
@@ -188,10 +190,10 @@ export function OverlayPreviewPanel({
             <div className="vk-inset p-3.5">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <div className="vk-eyebrow">Map pinning · {activeRun.map_or_seed}</div>
+                  <div className="vk-eyebrow">HUD focus · {mapLabel(activeRun.map_name, activeRun.map_or_seed)}</div>
                   <div className="mt-1 font-mono text-[11px] text-[var(--text-secondary)]">
                     {effectivePinSameRule
-                      ? `Pinned: ${effectivePinSameRule.hypothesis_id ?? "Auto priority"}`
+                      ? `Pinned: ${readableText(hypotheses.find((h) => h.hypothesis_id === effectivePinSameRule.hypothesis_id)?.recommended_drill ?? "Automatic priority")}`
                       : "Unpinned · auto newest active hypothesis"}
                   </div>
                 </div>
@@ -223,7 +225,7 @@ export function OverlayPreviewPanel({
                     .filter((h) => h.comparability_key === activeRun.comparability_key)
                     .map((h) => (
                       <option key={h.hypothesis_id} value={h.hypothesis_id}>
-                        {h.segment_id} · {h.status.toUpperCase()} · {h.recommended_drill.slice(0, 44)}
+                        {segmentLabel(h.segment_id)} · {h.status.toUpperCase()} · {readableText(h.recommended_drill).slice(0, 44)}
                       </option>
                     ))}
                 </select>
@@ -251,7 +253,7 @@ export function OverlayPreviewPanel({
                 </span>
                 {preview && (
                   <span className="font-mono text-[10px] text-[var(--text-muted)]">
-                    line {preview.brief.matched_line_id} · {preview.brief.valid_line_count} valid ·{" "}
+                    {referenceLabel(preview.brief.matched_line_id)} · {preview.brief.valid_line_count} valid ·{" "}
                     {preview.brief.lookahead_m} m lookahead
                   </span>
                 )}
@@ -280,7 +282,7 @@ export function OverlayPreviewPanel({
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-[11.5px] font-semibold text-[var(--text-primary)]">
-                          #{cue.priority} {cue.segment_id}
+                          {segmentLabel(cue.segment_id)}
                         </span>
                         <span className="font-mono text-[10px] text-[var(--accent)]">
                           {cue.cue_start_m.toFixed(0)}→{cue.s_end_m.toFixed(0)} m · +
@@ -288,7 +290,7 @@ export function OverlayPreviewPanel({
                         </span>
                       </div>
                       <div className="mt-1 text-[11.5px] text-[var(--text-secondary)]">
-                        {cue.short_drill}
+                        {readableText(cue.short_drill)}
                       </div>
                       <div className="mt-1.5 flex flex-wrap gap-1.5 font-mono text-[9.5px] text-[var(--text-muted)]">
                         {cue.predicates.map((p) => (
@@ -333,11 +335,11 @@ export function OverlayPreviewPanel({
                     {modeTag}
                   </span>
                   <span className="truncate text-[11px] font-medium text-[#e2e8f0]">
-                    {preview?.brief.map_name ?? activeRun.map_name ?? activeRun.map_or_seed}
+                    {mapLabel(preview?.brief.map_name ?? activeRun.map_name, activeRun.map_or_seed)}
                   </span>
                 </div>
                 <span className="shrink-0 font-mono text-[10px] tabular-nums text-[#94a3b8]">
-                  {frame?.current_segment_id ?? "--"} · {(frame?.s_m ?? 0).toFixed(0)} m
+                  {frame?.current_segment_id ? segmentLabel(frame.current_segment_id) : "Whole lap"} · {(frame?.s_m ?? 0).toFixed(0)} m
                 </span>
               </div>
 
@@ -375,7 +377,7 @@ export function OverlayPreviewPanel({
                   />
                 </div>
                 <div className="mt-1 flex items-center justify-between font-mono text-[9.5px] text-[#94a3b8]">
-                  <span>Line offset vs {preview?.brief.matched_line_id ?? "ref"}</span>
+                  <span>Line offset from reference</span>
                   <span className="tabular-nums">
                     {frame?.lateral_offset_vs_line_m !== null &&
                     frame?.lateral_offset_vs_line_m !== undefined
@@ -409,7 +411,7 @@ export function OverlayPreviewPanel({
                       <Flag className="h-3 w-3 shrink-0" aria-hidden="true" />
                       <span>{frame.flash.verdict}</span>
                       <span className="normal-case text-[#e2e8f0]">
-                        {frame.flash.headline}
+                        {frame.flash.headline.replace(frame.flash.segment_id, segmentLabel(frame.flash.segment_id))}
                       </span>
                     </div>
                     <div className="mt-0.5 text-[10px] leading-snug text-[#cbd5e1]">
@@ -424,14 +426,14 @@ export function OverlayPreviewPanel({
                     <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[9.5px] text-[#93c5fd]">
                       <span className="flex items-center gap-1 font-semibold uppercase tracking-[0.05em]">
                         <Sparkles className="h-3 w-3" aria-hidden="true" />
-                        Cue · {frame.active_cue.segment_id}
+                        Cue · {segmentLabel(frame.active_cue.segment_id)}
                       </span>
                       <span className="tabular-nums">
                         {frame.active_cue.cue_start_m.toFixed(0)}–{frame.active_cue.s_end_m.toFixed(0)} m
                       </span>
                     </div>
                     <div className="mt-0.5 text-[11px] font-medium leading-snug text-[#f1f5f9]">
-                      {frame.active_cue.short_drill}
+                      {readableText(frame.active_cue.short_drill)}
                     </div>
                   </div>
                 ) : (
@@ -448,7 +450,7 @@ export function OverlayPreviewPanel({
                       ? `respawns ${frame.respawn_resets}`
                       : "no compiled cues"}
                   </span>
-                  <span>{preview?.brief.matched_line_id ?? "offline"}</span>
+                  <span>{preview ? referenceLabel(preview.brief.matched_line_id) : "Offline"}</span>
                 </div>
               )}
             </div>

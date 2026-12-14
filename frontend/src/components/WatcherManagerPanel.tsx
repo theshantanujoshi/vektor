@@ -471,7 +471,7 @@ export function WatcherManagerPanel({
                           onClick={() => onSelectRun(rec.run_id!)}
                           className="font-mono text-[10px] font-medium text-[var(--accent)] hover:underline"
                         >
-                          {rec.run_id}
+                          Review lap
                         </button>
                       )}
                       {rec.analysis_status !== "not_requested" && (

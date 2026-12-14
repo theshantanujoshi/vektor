@@ -1,3 +1,4 @@
+import { referenceLabel } from "./displayLabels";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AlignedSeriesDTO, TrackSegment } from "../types/vektor";
 import { findNearestGridIndex } from "../hooks/useSyncedProgress";
@@ -190,7 +191,7 @@ export function SpatialTelemetryCharts({ aligned, ...interaction }: SpatialTelem
       </div>
       <div className="trace-summary">
         <strong>{finalDelta === undefined ? "—" : `${signed(finalDelta)} ms`}</strong>
-        <span>{!aligned.completed_track ? "at end of capture" : "at finish"} vs {aligned.matched_line_id}</span>
+        <span>{!aligned.completed_track ? "at end of capture" : "at finish"} vs {referenceLabel(aligned.matched_line_id)}</span>
       </div>
       <div ref={trackRef} className="trace-plots">
         {(plotMode === "all" || plotMode === "delta") && (

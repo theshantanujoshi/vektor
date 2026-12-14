@@ -1,3 +1,4 @@
+import { mapLabel, playerLabel, rulesetLabel } from "./displayLabels";
 import {
   Activity,
   BarChart3,
@@ -231,7 +232,7 @@ export function RunSelectorSidebar({
           <option value="">All tracks ({groups.length})</option>
           {groups.map((g) => (
             <option key={g.comparability_key} value={g.comparability_key}>
-              {g.map_or_seed} • {g.ruleset} ({g.player_run_count}P / {g.reference_run_count}R)
+              {mapLabel(g.map_name, g.map_or_seed)} • {rulesetLabel(g.ruleset)} ({g.player_run_count}P / {g.reference_run_count}R)
             </option>
           ))}
         </select>
@@ -282,7 +283,7 @@ export function RunSelectorSidebar({
                     )}
                     <div className="library-lap">
                       <strong>{secs}<small> s</small></strong>
-                      <span>{run.is_reference && <Trophy size={12} aria-hidden="true" />}{run.is_reference ? "Reference" : run.player_id}</span>
+                      <span>{run.is_reference && <Trophy size={12} aria-hidden="true" />}{run.is_reference ? "Reference" : playerLabel(run.player_id)}</span>
                     </div>
                     <div className="library-meta">
                       <time dateTime={run.created_at}>{new Date(run.created_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</time>

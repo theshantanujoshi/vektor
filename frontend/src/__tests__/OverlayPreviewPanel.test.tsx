@@ -94,7 +94,7 @@ const DEMO_BRIEF: OverlayBrief = {
       s_end_m: 345,
       onset_s_m: 190,
       cue_start_m: 70,
-      short_drill: "Release throttle briefly, avoid overlapping brake+steer",
+      short_drill: "Release throttle briefly before seg_02_corner_left",
       statement: "Reduce brake overlap <= 429 ms",
       status: "proposed",
       primary_metric_key: "brake_overlap_ms",
@@ -334,10 +334,12 @@ describe("OverlayPreviewPanel integration", () => {
     expect(screen.getByTestId("hud-active-cue")).toHaveTextContent(
       /Release throttle briefly/i,
     );
+    expect(screen.getByTestId("hud-active-cue")).toHaveTextContent(/before Segment 2/i);
+    expect(screen.getByTestId("hud-active-cue")).not.toHaveTextContent("seg_02_corner_left");
 
     await user.click(screen.getByRole("button", { name: /Jump to Flash/i }));
     expect(screen.getByTestId("hud-flash-banner")).toHaveTextContent(
-      /seg_02_corner_left: Target hit/i,
+      /Segment 2.*left corner: Target hit/i,
     );
   });
 });

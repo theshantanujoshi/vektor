@@ -1,3 +1,4 @@
+import { lapLabel } from "../components/displayLabels";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -149,11 +150,11 @@ describe("Practice workstation", () => {
 
     await user.selectOptions(screen.getByLabelText("Run to assign"), "unassigned");
     await user.click(screen.getByRole("button", { name: "Assign run" }));
-    await screen.findByText("Assigned unassigned to this session.");
-    expect(within(screen.getByRole("list", { name: "Assigned runs" })).getByText("unassigned")).toBeInTheDocument();
+    await screen.findByText("Lap assigned to this session.");
+    expect(within(screen.getByRole("list", { name: "Assigned runs" })).getByText(lapLabel(run("unassigned"), [run("base"), run("followup"), run("unassigned")]))).toBeInTheDocument();
 
     await user.click(screen.getByText("Split session", { selector: "summary" }));
-    await user.click(screen.getByRole("checkbox", { name: "followup" }));
+    await user.click(screen.getByRole("checkbox", { name: lapLabel(run("followup"), [run("base"), run("followup"), run("unassigned")]) }));
     await user.type(screen.getByLabelText("Split session title"), "Follow-ups");
     await user.click(screen.getByRole("button", { name: "Move selected runs" }));
     await screen.findByText("Moved 1 run to Follow-ups.");
@@ -245,9 +246,9 @@ describe("Practice workstation", () => {
     renderPractice(<PracticeCohorts scope={scope} runs={[run("base"), run("clean"),
       { ...run("elsewhere"), player_id: "another" }, { ...run("ignored"), curation_status: "excluded" },
       { ...run("in-flight"), curation_status: "deleting" }]} />);
-    const option = await screen.findByRole("checkbox", { name: "clean" });
+    const option = await screen.findByRole("checkbox", { name: lapLabel(run("clean"), [run("base"), run("clean"), run("elsewhere"), run("ignored"), run("in-flight")]) });
     expect(option).toBeDisabled();
-    expect(screen.queryByRole("checkbox", { name: /elsewhere|ignored|in-flight/ })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("checkbox")).toHaveLength(1);
     await user.type(screen.getByLabelText("Decision note (optional)"), "Checked the result");
     await user.click(screen.getByRole("button", { name: "Acknowledge recovered verdict" }));
     await screen.findByText("Recovered verdict acknowledged.");
@@ -380,10 +381,10 @@ describe("Practice workstation", () => {
     await screen.findByText("Hypothesis is ready for testing.");
     await user.click(screen.getByRole("button", { name: "Focus session" }));
     await screen.findByText("Focused on Practice A.");
-    expect(screen.queryByRole("checkbox", { name: "base" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("checkbox", { name: "followup" }));
-    await screen.findByText("Staged followup.");
-    expect(screen.getByRole("checkbox", { name: "followup" })).toBeChecked();
+    expect(screen.queryByRole("checkbox", { name: lapLabel(run("base"), [run("base"), run("followup")]) })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: lapLabel(run("followup"), [run("base"), run("followup")]) }));
+    await screen.findByText(`Staged ${lapLabel(run("followup"), [run("base"), run("followup")])}.`);
+    expect(screen.getByRole("checkbox", { name: lapLabel(run("followup"), [run("base"), run("followup")]) })).toBeChecked();
     await user.click(screen.getByRole("button", { name: "Verify staged runs" }));
     await screen.findByText("Verification complete. Inconclusive.");
     await user.click(screen.getByRole("button", { name: "Continue testing" }));
@@ -393,6 +394,6 @@ describe("Practice workstation", () => {
     expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/reset"))).toBe(false);
     await user.click(screen.getByRole("button", { name: "Confirm reset" }));
     await screen.findByText("Cohort reset to Proposed.");
-    await waitFor(() => expect(screen.getByRole("checkbox", { name: "followup" })).not.toBeChecked());
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: lapLabel(run("followup"), [run("base"), run("followup")]) })).not.toBeChecked());
   });
 });

@@ -1,3 +1,4 @@
+import { mapLabel, playerLabel, rulesetLabel } from "./displayLabels";
 ﻿import { useState } from "react";
 import { practiceApi, usePracticeQuery, usePracticeSessions, type PracticeScope } from "../api/practice";
 import type { ComparabilityGroupDTO, RunSummaryDTO } from "../types/vektor";
@@ -31,12 +32,12 @@ export default function PracticeWorkspace({ runs, groups, activeRun, initialCont
           <div className="practice-scope">
             <label>Track and ruleset
               <select className="vk-select" value={context} onChange={(event) => { setContextSelection(event.target.value); setPlayerSelection(""); }}>
-                {groups.map((item) => <option key={item.comparability_key} value={item.comparability_key}>{item.map_name || item.map_or_seed} · {item.ruleset}{item.patch ? ` · ${item.patch}` : ""}</option>)}
+                {groups.map((item) => <option key={item.comparability_key} value={item.comparability_key}>{mapLabel(item.map_name, item.map_or_seed)} · {rulesetLabel(item.ruleset)}{item.patch ? ` · ${item.patch}` : ""}</option>)}
               </select>
             </label>
             <label>Player
               <select className="vk-select" value={player} onChange={(event) => setPlayerSelection(event.target.value)}>
-                {players.map((item) => <option key={item} value={item}>{item}</option>)}
+                {players.map((item) => <option key={item} value={item}>{playerLabel(item)}</option>)}
               </select>
             </label>
           </div>

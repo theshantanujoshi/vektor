@@ -1,3 +1,4 @@
+import { lapLabel } from "./displayLabels";
 import { useState } from "react";
 import {
   practiceApi,
@@ -109,6 +110,10 @@ function SessionEditor({ session, runs, action, onSplit }: {
   const [splitTitle, setSplitTitle] = useState("");
   const [splitIds, setSplitIds] = useState<string[]>([]);
   const available = runs.filter((run) => !run.is_reference && run.curation_status !== "excluded" && run.curation_status !== "deleting" && !session.run_ids.includes(run.run_id));
+  const assignedLapLabel = (id: string) => {
+    const run = runs.find((item) => item.run_id === id);
+    return run ? lapLabel(run, runs) : "Unavailable lap";
+  };
   const selected = splitIds.filter((id) => session.run_ids.includes(id));
   const canSplit = selected.length > 0 && selected.length < session.run_ids.length && splitTitle.trim().length > 0;
 
@@ -142,14 +147,14 @@ function SessionEditor({ session, runs, action, onSplit }: {
           action.mutate(async () => {
             await practiceApi.assignRun(session.session_id, assignment);
             setAssignment("");
-            return `Assigned ${assignment} to this session.`;
+            return "Lap assigned to this session.";
           });
         }}>
           <label className="vk-label min-w-32 flex-1">
             Run to assign
             <select className="vk-select mt-1" value={assignment} onChange={(event) => setAssignment(event.target.value)} disabled={action.isPending}>
               <option value="">Select a run</option>
-              {available.map((run) => <option key={run.run_id} value={run.run_id}>{run.run_id}</option>)}
+              {available.map((run) => <option key={run.run_id} value={run.run_id}>{lapLabel(run, runs)}</option>)}
             </select>
           </label>
           <button type="submit" className="vk-btn vk-btn-secondary" disabled={action.isPending || !assignment}>Assign run</button>
@@ -162,7 +167,7 @@ function SessionEditor({ session, runs, action, onSplit }: {
         <div>
           <h3 className="vk-label">Assigned runs</h3>
           <ul className="mt-1 flex flex-wrap gap-1.5" aria-label="Assigned runs">
-            {session.run_ids.map((id) => <li key={id} className="vk-chip vk-chip-neutral max-w-full break-all font-mono">{id}</li>)}
+            {session.run_ids.map((id) => <li key={id} className="vk-chip vk-chip-neutral max-w-full break-all font-mono">{assignedLapLabel(id)}</li>)}
           </ul>
         </div>
       )}
@@ -186,7 +191,7 @@ function SessionEditor({ session, runs, action, onSplit }: {
                   <input type="checkbox" className="vk-checkbox" checked={selected.includes(id)} onChange={(event) => {
                     setSplitIds(event.target.checked ? [...selected, id] : selected.filter((item) => item !== id));
                   }} />
-                  {id}
+                  {assignedLapLabel(id)}
                 </label>
               ))}
             </fieldset>

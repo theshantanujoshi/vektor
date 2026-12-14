@@ -3,6 +3,7 @@ import { ArrowDownRight, Flag, Plus, Upload } from "lucide-react";
 import { ApiClientError } from "../api/client";
 import { useIngestMutation, useSeedSyntheticMutation } from "../api/queries";
 import { segmentLabel } from "./segmentLabel";
+import { mapLabel, playerLabel, referenceLabel, rulesetLabel } from "./displayLabels";
 import type { RunProjectionDTO, RunSummaryDTO } from "../types/vektor";
 
 interface RunIntakeBarProps {
@@ -104,9 +105,9 @@ export function RunIntakeBar({
               <strong>{(activeRun.total_time_ms / 1000).toFixed(3)}<small> s</small></strong>
             </div>
             <div className="result-context">
-              <strong>{activeRun.map_name || "Trackmania map"}</strong>
-              <span>{activeRun.player_id} · {activeRun.ruleset}</span>
-              <span>Compared with {line ? line.line_id + " · " + (line.total_time_ms / 1000).toFixed(3) + " s" : projection?.aligned?.matched_line_id ?? (projection ? "no matched reference" : "—")}</span>
+              <strong>{mapLabel(activeRun.map_name, activeRun.map_or_seed)}</strong>
+              <span>{playerLabel(activeRun.player_id)} · {rulesetLabel(activeRun.ruleset)}</span>
+              <span>Compared with {line ? referenceLabel(line.line_id) + " · " + (line.total_time_ms / 1000).toFixed(3) + " s" : projection?.aligned ? referenceLabel(projection.aligned.matched_line_id) : projection ? "no matched reference" : "—"}</span>
             </div>
             {finding && <button type="button" className="segment-jump" onClick={() => onReviewSegment(finding.segment_id)}>
               <span>Review segment <ArrowDownRight size={16} aria-hidden="true" /></span>

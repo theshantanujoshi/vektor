@@ -1,3 +1,4 @@
+import { lapLabel } from "./displayLabels";
 import { useEffect, useId, useRef, useState } from "react";
 import { practiceApi, usePracticeAction, usePracticeQuery } from "../api/practice";
 import type { RunSummaryDTO } from "../types/vektor";
@@ -24,7 +25,7 @@ export function PracticeRuns({ runs, initialRunId }: { runs: RunSummaryDTO[]; in
           <label className="vk-label">
             Run to manage
             <select className="vk-select mt-1" value={runId} onChange={(event) => { setSelection(event.target.value); action.reset(); }} disabled={action.isPending}>
-              {runs.map((item) => <option key={item.run_id} value={item.run_id}>{item.run_id}</option>)}
+              {runs.map((item) => <option key={item.run_id} value={item.run_id}>{lapLabel(item, runs)}</option>)}
             </select>
           </label>
           {curation.isLoading && <PracticeLoading label="Loading run status…" />}
@@ -51,7 +52,7 @@ export function PracticeRuns({ runs, initialRunId }: { runs: RunSummaryDTO[]; in
                 const reference = await practiceApi.setReference(runId, !run.is_reference);
                 return reference.is_reference ? "Run marked as a reference." : "Run changed to a player run.";
               })}>{run.is_reference ? "Remove reference" : "Mark as reference"}</button>
-              <DeleteRunForm key={runId} runId={runId} disabled={disabled} busy={action.isPending} onConfirm={(options, onSuccess) => {
+              <DeleteRunForm key={runId} runLabel={lapLabel(run)} disabled={disabled} busy={action.isPending} onConfirm={(options, onSuccess) => {
                 action.mutate(async () => {
                   const result = await practiceApi.deleteRun(runId, options);
                   if (!result.deleted && !result.already_deleted) return "Deletion is pending. Check deletion history for its status.";
@@ -68,8 +69,8 @@ export function PracticeRuns({ runs, initialRunId }: { runs: RunSummaryDTO[]; in
   );
 }
 
-function DeleteRunForm({ runId, disabled, busy, onConfirm }: {
-  runId: string;
+function DeleteRunForm({ runLabel, disabled, busy, onConfirm }: {
+  runLabel: string;
   disabled: boolean;
   busy: boolean;
   onConfirm: (options: DeleteOptions, onSuccess: () => void) => void;
@@ -107,7 +108,7 @@ function DeleteRunForm({ runId, disabled, busy, onConfirm }: {
           onConfirm({ force, delete_source_file: deleteCapture, reason: reason.trim() || "deleted_by_operator" }, close);
         }}>
           <h3 id={headingId} className="text-sm font-semibold text-[var(--danger)]">Confirm run deletion</h3>
-          <p className="break-words text-xs text-[var(--text-secondary)]">Permanently remove <span className="font-mono">{runId}</span> and its stored data. Connected analysis may be invalidated.</p>
+          <p className="break-words text-xs text-[var(--text-secondary)]">Permanently remove <span className="font-medium">{runLabel}</span> and its stored data. Connected analysis may be invalidated.</p>
           <label className="vk-label">
             Deletion reason (optional)
             <input className="vk-input mt-1" value={reason} disabled={busy} onChange={(event) => setReason(event.target.value)} />
@@ -154,7 +155,8 @@ export function PracticeDeletionHistory() {
         {visible.map((item) => (
           <li key={item.tombstone_id} className="flex flex-wrap items-center justify-between gap-2 py-2">
             <div className="min-w-0">
-              <span className="break-all font-mono text-xs font-medium">{item.run_id}</span>
+              <span className="text-xs font-medium">Deleted lap</span>
+              <details className="text-xs text-[var(--text-secondary)]"><summary>Capture details</summary><code className="break-all">{item.run_id}</code></details>
               <span className={`vk-chip ml-2 ${item.status === "pending" ? "vk-chip-warning" : "vk-chip-neutral"}`}>{labels[item.status]}</span>
               <p className="break-words text-xs text-[var(--text-secondary)]">
                 {item.deleted_at && <time dateTime={item.deleted_at}>{new Date(item.deleted_at).toLocaleString()}</time>}

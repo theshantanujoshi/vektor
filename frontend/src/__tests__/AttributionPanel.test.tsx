@@ -92,7 +92,7 @@ describe("AttributionPanel", () => {
     expect(screen.getAllByText("Onset")).toHaveLength(1);
     expect(screen.getByText("242.0 m")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "S02 · left corner" }));
+    await user.click(screen.getByRole("button", { name: "Segment 2 · left corner" }));
     expect(onSelectSegment).toHaveBeenCalledWith("seg_02_corner_left");
 
     await user.click(screen.getByRole("button", { name: /Re-Analyze Run/i }));

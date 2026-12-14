@@ -1,3 +1,4 @@
+import { referenceLabel } from "./displayLabels";
 import { useMemo } from "react";
 import type {
   AlignedSeriesDTO,
@@ -183,7 +184,7 @@ export function TrackCorridorMap({
             <polyline key={line.id} points={line.points} fill="none" stroke="var(--text-secondary)"
               opacity={line.id === aligned?.matched_line_id ? 1 : 0.65}
               strokeWidth={line.id === aligned?.matched_line_id ? 2.5 : 1.7} strokeDasharray={i % 2 ? "3 4" : "6 4"}
-              strokeLinecap="round"><title>Reference {line.id}</title></polyline>
+              strokeLinecap="round"><title>{referenceLabel(line.id)}</title></polyline>
           ))}
           {playerPath && <polyline points={playerPath} fill="none" stroke="var(--accent)" strokeWidth={2.6}
             strokeLinejoin="round" strokeLinecap="round"><title>This lap</title></polyline>}
@@ -214,7 +215,7 @@ export function TrackCorridorMap({
       <ul className="trace-key" aria-label="Track map lines">
         {aligned && <li><i style={{borderColor: "var(--accent)"}} />This lap</li>}
         {refPaths.map((line) => <li key={line.id}><i style={{borderTopStyle: "dashed"}} />
-          Reference {line.id}{line.id === aligned?.matched_line_id && refPaths.length > 1 ? " (matched)" : ""}</li>)}
+          {referenceLabel(line.id)}{line.id === aligned?.matched_line_id && refPaths.length > 1 ? " (matched)" : ""}</li>)}
         {onsetMarkers.length > 0 && <li><i className="onset-key" />Loss onset</li>}
         {divergencePaths.length > 0 && <li><i style={{borderColor: "var(--danger)", borderTopStyle: "dotted"}} />Divergence</li>}
       </ul>
@@ -232,7 +233,7 @@ export function TrackCorridorMap({
       {aligned && (
         <dl className="route-stats">
           <div><dt>Coverage</dt><dd>{Math.round(aligned.coverage_ratio * 100)}% <small>({Math.round(aligned.covered_s_max_m)} m)</small></dd></div>
-          <div><dt>Matched line</dt><dd>{aligned.matched_line_id}</dd></div>
+          <div><dt>Matched line</dt><dd>{referenceLabel(aligned.matched_line_id)}</dd></div>
           <div><dt>Divergences</dt><dd>{aligned.route_divergences.length}</dd></div>
         </dl>
       )}

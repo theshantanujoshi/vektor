@@ -1,3 +1,4 @@
+import { segmentLabel } from "./segmentLabel";
 import { Flame, ShieldCheck } from "lucide-react";
 import type { PublicSourcePolicy, WeaknessSummaryDTO } from "../types/vektor";
 
@@ -53,7 +54,7 @@ export function WeaknessHistoryPanel({ weaknesses, publicSources }: WeaknessHist
                       </span>
                       <div className="min-w-0">
                         <div className="truncate font-mono text-[11.5px] font-semibold text-[var(--text-primary)]">
-                          {item.segment_id}
+                          {segmentLabel(item.segment_id)}
                         </div>
                         <div className="truncate font-mono text-[10px] text-[var(--text-muted)]">
                           {item.primary_factor}

@@ -579,11 +579,7 @@ export function App() {
                 <div role="status" className="vk-alert vk-alert-info">
                   <Flag className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>
-                    Import a reference from the same map and ruleset to compare racing lines. Context{" "}
-                    <span className="font-mono font-semibold">
-                      {projection.run.comparability_key}
-                    </span>
-                    .
+                    Import a reference from the same map and ruleset to compare racing lines.
                   </span>
                 </div>
               )}
