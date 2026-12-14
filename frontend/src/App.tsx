@@ -9,6 +9,7 @@ import {
   Search,
   Headphones,
   Radio,
+  Sparkles,
   X,
 } from "lucide-react";
 import { ApiClientError } from "./api/client";
@@ -27,6 +28,7 @@ import {
   useWeaknesses,
 } from "./api/queries";
 import { AttributionPanel } from "./components/AttributionPanel";
+import { AssistantPanel } from "./components/assistant/AssistantPanel";
 import { HypothesisWorkbench } from "./components/HypothesisWorkbench";
 import { NarratorConfigPanel } from "./components/NarratorConfigPanel";
 import { OverlayPreviewPanel } from "./components/OverlayPreviewPanel";
@@ -39,6 +41,7 @@ import { WatcherManagerPanel } from "./components/WatcherManagerPanel";
 import { WeaknessHistoryPanel } from "./components/WeaknessHistoryPanel";
 import { useSyncedProgress } from "./hooks/useSyncedProgress";
 import type { RunSummaryDTO } from "./types/vektor";
+import type { AssistantWorkspaceContext } from "./types/intelligence";
 
 const PracticeWorkspace = lazy(() => import("./components/PracticeWorkspace"));
 const DESKTOP_NAVIGATION = "(min-width: 1024px)";
@@ -54,6 +57,8 @@ const SECTION_LABELS: Record<DashboardSection, string> = {
 
 export function App() {
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const assistantToggleRef = useRef<HTMLButtonElement>(null);
+  const assistantPanelRef = useRef<HTMLDivElement>(null);
   const navOpenerRef = useRef<HTMLElement | null>(null);
   const queryClient = useQueryClient();
   const lastWatcherRevRef = useRef<number | null>(null);
@@ -68,12 +73,22 @@ export function App() {
   const [watcherPanelOpen, setWatcherPanelOpen] = useState(false);
   const [overlayPanelOpen, setOverlayPanelOpen] = useState(false);
   const [narratorPanelOpen, setNarratorPanelOpen] = useState(false);
+  const [assistantPanelOpen, setAssistantPanelOpen] = useState(false);
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
   const [narrateError, setNarrateError] = useState<string | null>(null);
   const [narratingHypId, setNarratingHypId] = useState<string | null>(null);
 
   const { hoveredS, setHoveredS, selectedSegmentId, setSelectedSegmentId, toggleSegment } = useSyncedProgress();
+
+  useLayoutEffect(() => {
+    if (assistantPanelOpen) assistantPanelRef.current?.querySelector("button")?.focus();
+  }, [assistantPanelOpen]);
+
+  function closeAssistant() {
+    setAssistantPanelOpen(false);
+    assistantToggleRef.current?.focus();
+  }
 
   const healthQ = useHealth();
   const runsQ = useRuns();
@@ -228,6 +243,14 @@ export function App() {
     : [];
 
   const projection = projQ.data;
+  const assistantContext: AssistantWorkspaceContext = {
+    active_section: activeSection,
+    selected_comp_key: selectedCompKey ?? activeCompKey ?? null,
+    selected_run_id: selectedRunId,
+    selected_segment_id: selectedSegmentId,
+    hovered_s_m: hoveredS,
+    practice_session_id: null,
+  };
   const orderBySegment = new Map(
     (projection?.attributions ?? []).map((a, idx) => [a.segment_id, idx]),
   );
@@ -439,10 +462,50 @@ export function App() {
                 </button>
               );
             })()}
+            <button
+              ref={assistantToggleRef}
+              type="button"
+              aria-expanded={assistantPanelOpen}
+              aria-controls="intelligence-assistant-panel"
+              aria-label="Analyst"
+              title="Open the embedded Analyst"
+              onClick={() => setAssistantPanelOpen((open) => !open)}
+              className={`vk-btn utility-toggle h-8 min-h-0 px-2.5 text-[11px] ${assistantPanelOpen ? "border border-[var(--accent-border)] bg-[var(--accent-tint)] text-[var(--accent-active)]" : "vk-btn-ghost"}`}
+            >
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden whitespace-nowrap md:inline">Analyst</span>
+            </button>
           </div>
         </header>
 
         <main className="mx-auto w-full max-w-[1320px] flex-1 space-y-5 px-4 py-5 sm:px-6 lg:px-8 lg:py-6">
+          {assistantPanelOpen && (
+            <div id="intelligence-assistant-panel" ref={assistantPanelRef} className="min-w-0">
+              <AssistantPanel
+                context={assistantContext}
+                onOpenLap={(id) => {
+                  if (runs.some((run) => run.run_id === id && run.curation_status !== "deleting")) openLap(id);
+                }}
+                onFocusSegment={(id) => {
+                  if (projection?.track?.segments.some((segment) => segment.segment_id === id) ||
+                    projection?.attributions.some((attribution) => attribution.segment_id === id)) {
+                    setSelectedSegmentId(id);
+                    setActiveSection("attributions");
+                  }
+                }}
+                onHoverS={(s) => {
+                  if (s === null) { setHoveredS(null); return; }
+                  if (!Number.isFinite(s) || s < 0) return;
+                  const length = projection?.track?.total_length_m;
+                  setHoveredS(typeof length === "number" && Number.isFinite(length) && length >= 0 ? Math.min(s, length) : s);
+                }}
+                onNavigateSection={(section) => {
+                  if (Object.prototype.hasOwnProperty.call(SECTION_LABELS, section)) setActiveSection(section as DashboardSection);
+                }}
+                onClose={closeAssistant}
+              />
+            </div>
+          )}
           {!inPractice && !runsQ.isLoading && <RunIntakeBar
             activeRun={activeRun}
             projection={projection}

@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import type { CoachingHypothesis, RunProjectionDTO, RunSummaryDTO } from "../types/vektor";
+import type { AssistantWorkspaceContext, DeepLinkActionDTO } from "../types/intelligence";
 
 function makeRun(id: string, isRef: boolean, totalMs: number): RunSummaryDTO {
   return {
@@ -33,6 +34,99 @@ describe("App full 7-step UI loop", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it.each([390, 1440])("opens Analyst, validates workspace actions, and restores focus at %ipx", async (width) => {
+    vi.stubGlobal("innerWidth", width);
+    vi.stubGlobal("matchMedia", () => ({ matches: width >= 1024, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    const first = makeRun("lap_first", false, 15000);
+    const second = makeRun("lap_second", false, 16000);
+    const deleting = { ...makeRun("lap_deleting", false, 17000), curation_status: "deleting" };
+    const track: NonNullable<RunProjectionDTO["track"]> = {
+      map_or_seed: first.map_or_seed, comparability_key: "ck_loop", total_length_m: 100,
+      s_grid_m: [0, 100], centerline_xz: [[0, 0], [0, 100]],
+      left_boundary_xz: [[5, 0], [5, 100]], right_boundary_xz: [[-5, 0], [-5, 100]],
+      surfaces: ["asphalt", "asphalt"], valid_lines: [],
+      segments: [{ segment_id: "seg_01_straight", index: 1, kind: "straight", s_start_m: 0, s_end_m: 100, peak_curvature: 0, turn_direction: "none", dominant_surface: "asphalt" }],
+      provenance: { source: "derived", adapter_id: "test", adapter_version: "1", confidence: 1, evidence_refs: [], note: null },
+    };
+    const actions: DeepLinkActionDTO[] = [
+      { label: "Review second lap", action: "open_lap", run_id: second.run_id },
+      { label: "Review missing lap", action: "open_lap", run_id: "missing" },
+      { label: "Review deleting lap", action: "open_lap", run_id: deleting.run_id },
+      { label: "Focus straight", action: "focus_segment", segment_id: "seg_01_straight" },
+      { label: "Focus missing segment", action: "focus_segment", segment_id: "missing" },
+      { label: "Go past finish", action: "hover_s", s_m: 999 },
+      { label: "Negative distance", action: "hover_s", s_m: -1 },
+      { label: "Clear distance", action: "hover_s", s_m: null },
+      { label: "Show telemetry", action: "open_section", section: "telemetry" },
+      { label: "Unknown section", action: "open_section", section: "toString" },
+    ];
+    const contexts: AssistantWorkspaceContext[] = [];
+    const json = (value: unknown) => new Response(JSON.stringify(value));
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === "/api/runs") return json({ runs: [first, second, deleting], comparability_groups: [] });
+      if (url.includes("/projection")) return json({ run: url.includes(second.run_id) ? second : first, track, aligned: null, segment_outcomes: [], attributions: [], hypotheses: [], report: null });
+      if (url === "/api/intelligence/status") return json({ ollama_status: "ready", ollama_model: "local", capture_active: false, worker_busy: false, indexed_runs: 2, trainable_runs: 2, active_insights_count: 0, trained_models_count: 0, readiness_progress: { anomaly_runs_collected: 2, anomaly_runs_required: 15, supervised_runs_collected: 2, supervised_runs_required: 50 }, detail: "Local analyst ready" });
+      if (url.startsWith("/api/intelligence/insights?")) return json({ insights: [], anomalies: [], baselines: [], models: [] });
+      if (url === "/api/intelligence/conversations") return json({ conversations: [] });
+      if (url === "/api/intelligence/chat") {
+        contexts.push(JSON.parse(String(init?.body)).context);
+        return json({ conversation_id: "test-chat", degraded: false, ollama_used: true, message: { message_id: `answer-${contexts.length}`, role: "assistant", content: `Answer ${contexts.length}`, charts: [], citations: [], actions: contexts.length === 1 ? actions : [], created_at: "2026-12-13" } });
+      }
+      if (url.startsWith("/api/public-sources")) return json([]);
+      if (url.startsWith("/api/history/weaknesses")) return json({ items: [] });
+      return new Response(null, { status: 503 });
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const user = userEvent.setup();
+    render(<QueryClientProvider client={client}><App /></QueryClientProvider>);
+    await screen.findByRole("img", { name: /2D Track corridor/i });
+    const toggle = screen.getByRole("button", { name: "Analyst" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(fetch.mock.calls.some(([url]) => String(url).startsWith("/api/intelligence/"))).toBe(false);
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "Collapse Analyst" })).toHaveFocus();
+    expect(document.getElementById(toggle.getAttribute("aria-controls")!)).toContainElement(screen.getByRole("region", { name: "Embedded Analyst" }));
+    await screen.findByText("Local analyst ready");
+    async function ask() {
+      await user.type(screen.getByLabelText("Ask the Analyst"), "Check workspace{Enter}");
+      await screen.findByText(`Answer ${contexts.length}`);
+      await waitFor(() => expect(screen.getByLabelText("Ask the Analyst")).toBeEnabled());
+    }
+    await ask();
+    expect(contexts[0]).toEqual({ active_section: "overview", selected_comp_key: "ck_loop", selected_run_id: first.run_id, selected_segment_id: null, hovered_s_m: null, practice_session_id: null });
+    await user.click(screen.getByRole("button", { name: "Review second lap" }));
+    await waitFor(() => expect(fetch.mock.calls.some(([url]) => String(url).includes(`/runs/${second.run_id}/projection`))).toBe(true));
+    await user.click(screen.getByRole("button", { name: "Review missing lap" }));
+    await user.click(screen.getByRole("button", { name: "Review deleting lap" }));
+    await user.click(screen.getByRole("button", { name: "Focus straight" }));
+    expect(screen.getByRole("button", { name: "Back to lap review" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Focus missing segment" }));
+    await user.click(screen.getByRole("button", { name: "Go past finish" }));
+    expect(screen.getByRole("button", { name: "Negative distance" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Unknown section" })).toBeDisabled();
+    await ask();
+    expect(contexts[1]).toEqual({ ...contexts[0], selected_run_id: second.run_id, selected_segment_id: "seg_01_straight", active_section: "attributions", hovered_s_m: 100 });
+    expect(fetch.mock.calls.some(([url]) => /\/runs\/(missing|lap_deleting)\//.test(String(url)))).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Show telemetry" }));
+    await user.click(screen.getByRole("button", { name: "Clear distance" }));
+    await ask();
+    expect(contexts[2]).toEqual({ ...contexts[1], active_section: "telemetry", hovered_s_m: null });
+    await user.click(screen.getByRole("button", { name: "Close Analyst" }));
+    expect(screen.queryByRole("region", { name: "Embedded Analyst" })).not.toBeInTheDocument();
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("button", { name: "Collapse Analyst" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("button", { name: "Expand Analyst" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(toggle).toHaveFocus();
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    client.clear();
   });
 
   it("keeps keyboard focus in the mobile navigation and restores it on Escape", async () => {
