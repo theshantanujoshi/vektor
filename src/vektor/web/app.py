@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from vektor.intelligence.assistant import AssistantService
 from vektor.narrator import (
     LocalOpenAIClient,
     NarratorLock,
@@ -45,6 +46,7 @@ from vektor.watcher.db import (
 from vektor.watcher.locking import WatcherLock
 from vektor.watcher.service import TelemetryWatcherService
 from vektor.web.dtos import ErrorDetail, ErrorEnvelope
+from vektor.web.intelligence_routes import create_intelligence_router
 from vektor.web.practice_routes import create_practice_router
 from vektor.web.projections import ProjectionService
 from vektor.web.routes import ApiError, build_api_router
@@ -66,6 +68,8 @@ def create_app(
     openplanet_default_dir: Path | None = None,
     enable_narrator: bool = True,
     narrator_transport: httpx.BaseTransport | None = None,
+    enable_intelligence_worker: bool = True,
+    intelligence_transport: httpx.BaseTransport | None = None,
 ) -> FastAPI:
     """Create the local-first vektor M2/M3 FastAPI application."""
     resolved_store = store or LocalRunStore(data_dir)
@@ -80,15 +84,39 @@ def create_app(
     watcher_lock = WatcherLock(resolved_store.base_dir / "watcher.lock", mode="embedded")
     overlay_prefs = OverlayPrefsStore(resolved_store.base_dir)
     projections = ProjectionService(resolved_store)
+    intelligence_service = AssistantService(
+        resolved_store.base_dir,
+        run_store=resolved_store,
+        projections=projections,
+        transport=intelligence_transport
+        if intelligence_transport is not None
+        else narrator_transport,
+    )
+    intelligence_indexer = intelligence_service.indexer
+    intelligence_worker = intelligence_service.worker
+    intelligence_worker.watch_sources = (resolved_op_default,)
+
+    def on_store_mutated() -> None:
+        projections.invalidate()
+        try:
+            intelligence_service.on_store_mutated()
+        except Exception:
+            logger.exception("Intelligence reconciliation deferred after store mutation")
+
     pin_generations = DurablePinGenerationStore(resolved_store.base_dir, prefs_store=overlay_prefs)
     pin_executor = SynchronizedOverlayPinClearExecutor(
-        resolved_store.base_dir, prefs_store=overlay_prefs, pin_generation_provider=pin_generations,
+        resolved_store.base_dir,
+        prefs_store=overlay_prefs,
+        pin_generation_provider=pin_generations,
         all_pin_writers_lifecycle_locked=True,
     )
     try:
         practice_service = PracticeService(
-            base_dir=resolved_store.base_dir, run_store=resolved_store, watcher_store=watcher_store,
-            pin_clear_executor=pin_executor, on_store_mutated=projections.invalidate,
+            base_dir=resolved_store.base_dir,
+            run_store=resolved_store,
+            watcher_store=watcher_store,
+            pin_clear_executor=pin_executor,
+            on_store_mutated=on_store_mutated,
         )
     except TombstoneReadinessError as exc:
         logger.warning("Practice service is unavailable: %s", exc)
@@ -98,6 +126,10 @@ def create_app(
         projections.invalidate()
         if practice_service is not None:
             practice_service.record_ingested_run(run_id)
+        try:
+            intelligence_service.on_run_ingested(run_id)
+        except Exception:
+            logger.exception("Intelligence indexing deferred after ingestion")
 
     narrator_prefs = NarratorPrefsStore(resolved_store.base_dir)
     narrator_store = NarratorStore(resolved_store.base_dir)
@@ -121,33 +153,44 @@ def create_app(
     @asynccontextmanager
     async def lifespan(fastapi_app: FastAPI):
         service: TelemetryWatcherService | None = None
-        if practice_service is not None:
-            recovery = await run_in_threadpool(practice_service.reconcile)
-            for detail in recovery.errors:
-                logger.warning("Practice recovery: %s", detail)
-        if enable_watcher:
-            watcher_store.ensure_openplanet_default_source(resolved_op_default)
-            if watcher_lock.acquire():
-                service = TelemetryWatcherService(
-                    run_store=resolved_store,
-                    watcher_store=watcher_store,
-                    owner_mode="embedded",
-                    settle_seconds=watcher_settle_seconds,
-                    scan_existing_default=watcher_scan_existing,
-                    on_ingested=on_ingested,
-                )
-                service.start()
-                fastapi_app.state.watcher_service = service
-        if enable_narrator:
-            narrator_worker.start()
         try:
+            if practice_service is not None:
+                recovery = await run_in_threadpool(practice_service.reconcile)
+                for detail in recovery.errors:
+                    logger.warning("Practice recovery: %s", detail)
+            intelligence_ready = True
+            try:
+                await run_in_threadpool(intelligence_indexer.reconcile_against_tombstones)
+            except TombstoneReadinessError as exc:
+                intelligence_ready = False
+                logger.warning("Intelligence indexing unavailable until practice recovery: %s", exc)
+            if enable_watcher:
+                watcher_store.ensure_openplanet_default_source(resolved_op_default)
+                if watcher_lock.acquire():
+                    service = TelemetryWatcherService(
+                        run_store=resolved_store,
+                        watcher_store=watcher_store,
+                        owner_mode="embedded",
+                        settle_seconds=watcher_settle_seconds,
+                        scan_existing_default=watcher_scan_existing,
+                        on_ingested=on_ingested,
+                    )
+                    service.start()
+                    fastapi_app.state.watcher_service = service
+            if enable_narrator:
+                narrator_worker.start()
+            if enable_intelligence_worker and intelligence_ready:
+                intelligence_worker.start()
             yield
         finally:
+            intelligence_service.client.close_active()
+            intelligence_worker.stop(timeout_s=2.0)
             if narrator_worker.is_running:
                 narrator_worker.stop()
             if service is not None:
                 service.stop()
                 fastapi_app.state.watcher_service = None
+            if watcher_lock.acquired:
                 watcher_lock.release()
             projections.close()
 
@@ -174,6 +217,10 @@ def create_app(
     app.state.narrator_service = narrator_service
     app.state.narrator_worker = narrator_worker
     app.state.enable_narrator = enable_narrator
+    app.state.intelligence_service = intelligence_service
+    app.state.intelligence_indexer = intelligence_indexer
+    app.state.intelligence_worker = intelligence_worker
+    app.state.on_store_mutated = on_store_mutated
 
     # Restrict CORS strictly to local Vite development origins.
     app.add_middleware(
@@ -221,7 +268,9 @@ def create_app(
             error = ApiError(409, "LIFECYCLE_STATE_CHANGED", str(exc), {"run_ids": exc.run_ids})
         elif isinstance(exc, DeletedRunTombstoneError):
             error = ApiError(
-                409, "RUN_TOMBSTONED", str(exc),
+                409,
+                "RUN_TOMBSTONED",
+                str(exc),
                 {"tombstone_id": exc.tombstone_id, "matched_by": exc.matched_by},
             )
         else:
@@ -229,9 +278,7 @@ def create_app(
         return await _api_error_handler(request, error)
 
     @app.exception_handler(StarletteHTTPException)
-    async def _http_error_handler(
-        _request: Request, exc: StarletteHTTPException
-    ) -> JSONResponse:
+    async def _http_error_handler(_request: Request, exc: StarletteHTTPException) -> JSONResponse:
         payload = ErrorEnvelope(
             error=ErrorDetail(
                 code=f"HTTP_{exc.status_code}",
@@ -242,6 +289,7 @@ def create_app(
 
     app.include_router(build_api_router())
     app.include_router(create_practice_router(practice_service))
+    app.include_router(create_intelligence_router(intelligence_service))
 
     # Catch unknown /api/* routes before SPA fallback so API misses always return JSON 404.
     @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
