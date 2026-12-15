@@ -702,6 +702,11 @@ select:focus-visible,
 .lap-sheet { color: var(--text-primary); }
 .sheet-heading, .sheet-settings, .sample-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
 .sheet-heading { padding-bottom: 12px; border-bottom: 2px solid var(--text-primary); }
+.sheet-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
+.run-reference-action { max-width: 300px; }
+.run-reference-action [aria-pressed="true"] { background: var(--accent-tint); color: var(--accent); border-color: var(--accent-border); }
+.run-reference-action [role="status"]:empty { display: none; }
+.run-reference-action [role="status"]:not(:empty) { margin-top: 6px; line-height: 1.4; }
 .sheet-heading h1, .practice-heading { font: 600 clamp(26px, 3vw, 38px)/1.05 var(--timing-face); }
 .result-strip { display: flex; align-items: center; flex-wrap: wrap; gap: clamp(18px, 3vw, 54px); padding: 22px 0; }
 .result-time, .result-context, .segment-jump { display: flex; flex-direction: column; align-items: flex-start; }

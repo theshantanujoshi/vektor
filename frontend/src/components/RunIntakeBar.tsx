@@ -5,6 +5,7 @@ import { useIngestMutation, useSeedSyntheticMutation } from "../api/queries";
 import { segmentLabel } from "./segmentLabel";
 import { mapLabel, playerLabel, referenceLabel, rulesetLabel } from "./displayLabels";
 import type { RunProjectionDTO, RunSummaryDTO } from "../types/vektor";
+import { RunReferenceAction } from "./RunReferenceAction";
 
 interface RunIntakeBarProps {
   activeRun: RunSummaryDTO | null;
@@ -92,10 +93,13 @@ export function RunIntakeBar({
     <section aria-label="Lap result and capture import" className="lap-sheet">
       <div className="sheet-heading">
         <h1>{activeRun ? (activeRun.is_reference ? "Reference lap" : "Lap review") : "Your first lap"}</h1>
+        <div className="sheet-actions">
+        {activeRun && <RunReferenceAction key={activeRun.run_id} run={activeRun} />}
         <button type="button" aria-expanded={uploadOpen} aria-controls="telemetry-upload-drawer"
           onClick={() => setUploadOpen(!uploadOpen)} className="vk-btn vk-btn-secondary">
           <Plus size={15} aria-hidden="true" /> Import a capture
         </button>
+        </div>
       </div>
       {activeRun ? (
         <>
