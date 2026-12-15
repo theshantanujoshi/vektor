@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 from vektor.adapters.trackmania.synthetic import generate_synthetic_suite
@@ -124,6 +125,14 @@ def test_datasender_session_streams_into_mirror_writes_jsonl_and_preserves_hypot
     lines_pre = format_hud_state(pre)
     assert lines_pre.visible is True
     assert lines_pre.cue_title is not None
+    assert pre.frame.active_cue is not None
+    legacy_cue = pre.frame.active_cue.model_copy(
+        update={"short_drill": "Carry speed through seg_02_corner_left"}
+    )
+    legacy_lines = format_hud_state(
+        replace(pre, frame=pre.frame.model_copy(update={"active_cue": legacy_cue}))
+    )
+    assert legacy_lines.cue_body == "Carry speed through Segment 2 · left corner"
 
     flashes_seen = []
     last_idx = len(comp.observations) - 1
@@ -176,6 +185,44 @@ def test_datasender_session_streams_into_mirror_writes_jsonl_and_preserves_hypot
     for h in store.list_hypotheses():
         assert h.status == HypothesisStatus.PROPOSED
         assert h.followup_run_ids == []
+
+
+def test_hud_labels_hide_internal_ids_and_prioritize_lap_time() -> None:
+    from vektor.overlay.datasender import LiveHudSnapshot
+    from vektor.overlay.models import OverlayFrameState
+
+    uid = "kFAkAeGS10_LZqazKRtwTClKAWa"
+    snap = LiveHudSnapshot(
+        connected=True,
+        has_vehicle=True,
+        map_uid=uid,
+        map_name=uid,
+        t_ms=21966,
+        speed_kmh=182.4,
+        recording_samples=1095,
+    )
+    lines = format_hud_state(snap)
+    assert lines.header == "Trackmania map"
+    assert lines.primary_value == "21.966 s"
+    assert lines.speed_value == "182 km/h"
+    assert "1095" not in lines.comparison_label
+    assert not lines.has_reference
+    compared = format_hud_state(
+        LiveHudSnapshot(
+            connected=True,
+            has_vehicle=True,
+            map_name="$f00Test Circuit",
+            matched_line_id="line_01",
+            speed_kmh=182.4,
+            frame=OverlayFrameState(
+                t_ms=21966, mode="racing", s_m=200, speed_kmh=182.4, delta_ms=-230
+            ),
+        )
+    )
+    assert compared.header == "Test Circuit"
+    assert compared.primary_value == "-0.230 s"
+    assert compared.has_reference
+    assert "line_01" not in compared.header
 
 
 def test_win32_hud_window_lifecycle_and_unavailable_fallback(tmp_path: Path) -> None:
