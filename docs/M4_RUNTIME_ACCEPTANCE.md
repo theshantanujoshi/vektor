@@ -7,14 +7,14 @@ This record describes the M4 verification run for the practice store, staged del
 | Gate | Result |
 | --- | --- |
 | Slice 1 baseline | 102 Python tests passed before implementation. |
-| Full Python suite | 175 passed in 407.01 seconds (isolated `VEKTOR_HOME` and `--basetemp`). The only warning was the Starlette TestClient deprecation. |
+| Full Python suite | 176 passed in 342.38 seconds on the current working tree (isolated `VEKTOR_HOME` and `--basetemp`, up from 175 with `test_datasender_bridge.py` at 5 tests). The only warning was the Starlette TestClient deprecation. |
 | Ruff lint | `ruff check src tests` passed with zero issues. |
 | Practice unit suites | 76 passed across 6 files (`11` service, `15` cohorts, `17` pins, `12` fingerprint and tombstone, `12` state machines, `9` watcher CAS). |
 | Practice HTTP | 5 tests passed with the Starlette TestClient deprecation warning. They cover session and cohort workflows, readiness errors, pending deletion fences, live pin clearing, and raw-hash upload tombstones. |
 | Practice CLI | All 4 integration tests passed, including cohort creation, staging, and verification entirely through the CLI. |
-| Frontend | TypeScript (`tsc --noEmit`), the production Vite build, and Vitest (`17` tests across `8` files with one thread worker) passed. Static UI check (`detect.mjs`) reported `0` findings. |
-| Workstation against the local API | Playwright passed at `1440×900`, `1280×800`, `1024×768`, `640×800`, and `390×844` (empty state, synthetic analysis, telemetry scrub/segment selection, Recorded HUD preview replay, uploaded copies of both live captures, and Practice sessions/curation/progression). All viewports had zero horizontal overflow and zero console or page errors. |
-| Frozen paths | The M1–M3 source and plugin paths, `uv.lock`, and the pre-M4 overlay paths (`src/vektor/overlay/` vs `0ada3b7`) exited `0` with empty diffs. The pre-existing blank-line edit in `pyproject.toml` remains untouched. |
+| Frontend | TypeScript (`tsc --noEmit`), the production Vite build, and Vitest (`18` tests across `8` files with one thread worker) passed on the current working tree. The earlier static UI check (`detect.mjs`) reported `0` findings prior to the latest display-label updates. |
+| Workstation against the local API | Recorded in the prior M4 verification run at `1440×900`, `1280×800`, `1024×768`, `640×800`, and `390×844` (empty state, synthetic analysis, telemetry scrub/segment selection, Recorded HUD preview replay, uploaded copies of both live captures, and Practice sessions/curation/progression) with zero horizontal overflow and zero console or page errors; not re-executed after the uncommitted UI label and HUD changes. |
+| Frozen paths | The M1–M3 analytics/adapter/narrator modules (`core/`, `alignment/`, `attribution/`, `hypothesis/`, `coaching/`, `adapters/`, `narrator/`), `watcher/locking.py`, `watcher/readiness.py`, `plugins/openplanet_vektor/main.as`, and `uv.lock` exited `0` with empty diffs against `m3-complete`. In the current working tree, `src/vektor/overlay/hud_window.py` and `plugins/openplanet_vektor/overlay.as` carry the subsequent compact dark HUD and readable-label updates (live in-game HUD verification pending); all other `src/vektor/overlay/` files match `0ada3b7`, and the pre-existing blank-line edit in `pyproject.toml` remains untouched. |
 
 The offline and focused suites run with isolated directories on `D:`. Previous standalone browser audit artifacts also remain in `D:\tmp\vektor-m4-offline-e2e-9b8da8b8bdbc4ba3a057fbf1d7a63016`.
 

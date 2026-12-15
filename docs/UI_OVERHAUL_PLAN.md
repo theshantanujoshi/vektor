@@ -1,6 +1,6 @@
 # Vektor UI overhaul
 
-This design brief describes the workstation before the lap-review and Practice changes. The shipped web app exposes the lap timing sheet, linked map and telemetry, Practice sessions and the recorded HUD preview. Native HUD rendering is covered separately by the existing runtime records. [Current workstation](technical/api-and-frontend.md) ? [M4 verification](M4_RUNTIME_ACCEPTANCE.md)
+This design brief describes the workstation before the lap-review and Practice changes. The shipped web app exposes the lap timing sheet, linked map and telemetry, Practice sessions and the recorded HUD preview. Native HUD rendering is covered separately by the existing runtime records. [Current workstation](technical/api-and-frontend.md) · [M4 verification](M4_RUNTIME_ACCEPTANCE.md)
 
 ## Findings from the earlier workstation
 
@@ -40,4 +40,6 @@ The follow-up audit compared the prior bundle with the updated workstation at 14
 
 The Practice audit displayed both recorded finishes, 20.364 s and 20.315 s, with their inferred-impact eligibility reasons. A separate eligible sample contributed to personal-best progression, disappeared after exclusion, and returned after restoration. Confirmed deletion of that scratch run produced an active tombstone. The browser also exercised the empty library, no-reference lap, pending analysis, offline narrator and recorded HUD preview.
 
-The native overlay source matches its frozen baseline. The Win32 HUD replay checked nine states and rendered the same cue on controlled bright and dark backdrops. On the same machine, 120 paints per version took a median of 1.99 ms at the baseline and 2.16 ms at the current revision. These measurements time Win32 HUD painting on replay. The [M4 runtime record](M4_RUNTIME_ACCEPTANCE.md) contains the earlier live capture and recorded HUD checks.
+At the earlier audit, the native overlay source matched its frozen baseline. The Win32 HUD replay checked nine states and rendered the same cue on controlled bright and dark backdrops. On the same machine, 120 paints per version took a median of 1.99 ms at the baseline and 2.16 ms at that revision. These measurements time Win32 HUD painting on replay. The [M4 runtime record](M4_RUNTIME_ACCEPTANCE.md) contains the earlier live capture and recorded HUD checks.
+
+The December 11 refinement follows the driver's selected compact dark panel with cobalt accents. The Windows HUD leads with lap time or pace against the reference, keeps speed beside it and reserves one message area for a cue or feedback. Lap selectors show finish times and recording dates. Reference and segment names use readable labels, while stored identifiers remain available in capture details. When a capture supplies its map UID as its name, the interface shows “Trackmania map.” The native Openplanet renderer uses the same terminology and palette. Nine Win32 replay states and desktop/mobile browser workflows were checked. Live in-game verification of this refinement remains outstanding.

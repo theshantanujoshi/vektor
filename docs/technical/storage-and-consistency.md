@@ -8,11 +8,11 @@ This page documents the primary persisted artifacts under `~/.vektor` or `VEKTOR
 
 | File / Path | Owner Module(s) | Format / Mode | Responsibility |
 | :--- | :--- | :--- | :--- |
-| `vektor.db` | `LocalRunStore` ([`store.py`](../../src/vektor/storage/store.py)) | SQLite WAL | Metadata for `runs`, `attributions`, `hypotheses`, `track_snapshots`, `public_sources` |
+| `vektor.db` | `LocalRunStore` ([`store.py`](../../src/vektor/storage/store.py)) | SQLite (WAL in server mode) | Metadata for `runs`, `attributions`, `hypotheses`, `track_snapshots`, `public_sources` |
 | `observations/<sanitized_run_id>.npz` | `LocalRunStore` ([`store.py`](../../src/vektor/storage/store.py)) | Compressed NumPy archive | Vectorized per-frame arrays (`pos`, `vel`, `speed_ms`, `heading`, `up`, inputs/extras, provenance) |
 | `watcher.db` | `WatcherStore` ([`watcher/db.py`](../../src/vektor/watcher/db.py)) | SQLite WAL | `watch_sources`, `ingest_receipts`, `watcher_meta` monotonic UI revision tracking |
 | `narrator.db` | `NarratorStore` ([`narrator/db.py`](../../src/vektor/narrator/db.py)) | SQLite WAL | Queue and historical results in `narrations` |
-| `practice.db` | [`PracticeStore`](../../src/vektor/practice/db.py) and [Slice 1 guards](../../src/vektor/practice/tombstones.py) | SQLite WAL | Versioned sessions, cohorts, curations, tombstones, deletion checkpoints, and outboxes |
+| `practice.db` | [`PracticeStore`](../../src/vektor/practice/db.py) and [lifecycle guards](../../src/vektor/practice/tombstones.py) | SQLite WAL | Versioned sessions, cohorts, curations, tombstones, deletion checkpoints, and outboxes |
 | `pin_generations.db` | [`DurablePinGenerationStore`](../../src/vektor/practice/generations.py) | SQLite | Pin generations and in-flight intent records bound to the overlay preferences file |
 | `overlay_prefs.json` | `OverlayPrefsStore` ([`overlay/prefs.py`](../../src/vektor/overlay/prefs.py)) | Atomic temp-replace JSON | HUD lookahead/flash/respawn prefs + `pinned_by_map` focus pins |
 | `narrator_prefs.json` | `NarratorPrefsStore` ([`narrator/config.py`](../../src/vektor/narrator/config.py)) | Atomic temp-replace JSON | Persisted narrator endpoint, model, generation settings and remote opt-in |
@@ -27,7 +27,7 @@ This page documents the primary persisted artifacts under `~/.vektor` or `VEKTOR
 
 - **Metadata & JSON payloads stay in SQLite (`vektor.db`):** Fast filtering by `(comparability_key, is_reference)`, `target_run_id`, and `hypothesis_id` happens via B-tree indexes (`idx_runs_comp`, `idx_attr_run`, `idx_hyp_comp`, `idx_snap_comp`).
 - **Observation samples live in compressed `.npz` files.** Filenames are sanitized via `_safe_npz_stem(run_id)`. Deleting a run via `LocalRunStore.delete_run()` removes the SQLite row and returns `obs_npz_path` in `DeleteRunReport` (actual `.npz` file unlink is orchestrated outside the SQLite transaction).
-- **Zero M4 `vektor.db` DDL Changes:** Slice 1 intentionally keeps the 5-table M1 schema of `vektor.db` unchanged (`runs`, `attributions`, `hypotheses`, `track_snapshots`, `public_sources`).
+- **Stable Canonical Schema:** `vektor.db` keeps its 5-table schema unchanged (`runs`, `attributions`, `hypotheses`, `track_snapshots`, `public_sources`), while practice sessions, curations, deletion fences, cohorts, and tombstones live in dedicated SQLite stores.
 
 ---
 

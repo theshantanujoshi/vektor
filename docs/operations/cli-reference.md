@@ -10,8 +10,8 @@ Database-backed commands accept `--data-dir <path>` to override `VEKTOR_HOME` or
 
 | Command | Usage & Arguments | Options & Defaults | Purpose |
 | :--- | :--- | :--- | :--- |
-| **`vektor demo`** | `vektor demo` | `--help` | Runs deterministic M1-A synthetic closed-loop demo in an isolated temporary directory |
-| **`vektor ingest`** | `vektor ingest <path>` | `--game` (`trackmania_2020`), `--player-id` (`local_player`), `--ref` (`false`), `--map-uid`, `--ruleset`, `--patch`, `--run-id`, `--data-dir` | Parses JSONL/CSV/JSON, enforces Slice 1 tombstones & deletion fence, persists SQLite + NPZ |
+| **`vektor demo`** | `vektor demo` | `--help` | Runs deterministic synthetic closed-loop demo in an isolated temporary directory |
+| **`vektor ingest`** | `vektor ingest <path>` | `--game` (`trackmania_2020`), `--player-id` (`local_player`), `--ref` (`false`), `--map-uid`, `--ruleset`, `--patch`, `--run-id`, `--data-dir` | Parses JSONL/CSV/JSON, enforces deletion tombstones & pending-deletion fences, persists SQLite + NPZ |
 | **`vektor analyze`** | `vektor analyze <run_id>` | `--ref <list[str]>` (repeatable), `--data-dir` | Aligns run against active non-deleting refs, computes bounded deficit/onset attributions and hypotheses |
 | **`vektor verify`** | `vektor verify <hypothesis_id>` | Repeatable `--runs <run_id>` or `--staged` with optional `--only-session <session_id>`, plus `--data-dir` | Evaluates explicit follow-ups or the current practice cohort through the deterministic verdict pipeline |
 | **`vektor history`** | `vektor history` | `--player-id` (`local_player`), `--comparability-key`, `--data-dir` | Lists stored runs and, with a comparability key, recurring attributions. Use progression for practice eligibility |
@@ -60,8 +60,8 @@ Shared LLM overrides on `run`, `hypothesis`, and `check`: `--model <str>`, `--ba
 
 | Subcommand | Arguments & Extra Options | Lock & Async Behavior |
 | :--- | :--- | :--- |
-| **`vektor narrate run`** | `<run_id>`, `--timeout <float>`, `--force`, `--wait`/`--no-wait` (`--wait`), `--json` | Acquires `narrator.lock` temporarily if UI worker absent (`M3-CLI-01`); `--no-wait` enqueues `queued` row only |
-| **`vektor narrate hypothesis`** | `<hypothesis_id>`, `--timeout <float>`, `--force`, `--wait`/`--no-wait` (`--wait`), `--json` | Same `M3-CLI-01` lock rule; never overrides deterministic verdict |
+| **`vektor narrate run`** | `<run_id>`, `--timeout <float>`, `--force`, `--wait`/`--no-wait` (`--wait`), `--json` | Acquires `narrator.lock` temporarily when the UI worker is absent; `--no-wait` enqueues `queued` row only |
+| **`vektor narrate hypothesis`** | `<hypothesis_id>`, `--timeout <float>`, `--force`, `--wait`/`--no-wait` (`--wait`), `--json` | Same `narrator.lock` rule; never overrides deterministic verdict |
 | **`vektor narrate status`** | `[narration_id]`, `--json`, `--data-dir` | Shows specific narration record or recent jobs + `narrator.lock` holder |
 | **`vektor narrate check`** | `--json`, `--data-dir` + shared overrides | Probes `/v1/models` on configured endpoint & reports `EndpointProbeStatus` + privacy guard |
 

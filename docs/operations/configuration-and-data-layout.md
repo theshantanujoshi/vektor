@@ -29,8 +29,8 @@ CLI --data-dir (explicit arg)  >  VEKTOR_HOME (env var, tilde-expanded)  >  ~/.v
 ├── overlay_prefs.json          # HUD thresholds (120m/2.5s/25m/2m) & pinned_by_map focus cues
 ├── pin_generations.db          # Durable pin identity and interrupted preference writes
 ├── practice.db                 # Sessions, curation, cohorts, tombstones and recovery checkpoints
-├── .practice_lifecycle.lock    # [M4 Slice 1] OS byte-0 lock for lifecycle mutations (never unlinked)
-└── .practice_delete_exec.lock  # [M4 Slice 1] OS byte-0 lock for deletion staging (never unlinked)
+├── .practice_lifecycle.lock    # OS byte-0 lock for lifecycle mutations (never unlinked)
+└── .practice_delete_exec.lock  # OS byte-0 lock for deletion staging (never unlinked)
 ```
 
 *(WAL companion files `-wal` / `-shm` appear alongside active SQLite WAL databases.)*

@@ -1,5 +1,7 @@
 # vektor M3 Live Local Runtime Acceptance Checklist
 
+> **Historical November 2026 Checkpoint:** This checklist records the M3 release-gate verification (`m3-complete`, `448d2a3`). For current workstation documentation and later acceptance evidence, see [the documentation index](README.md) and [M4 runtime acceptance](M4_RUNTIME_ACCEPTANCE.md).
+
 M3 was accepted after live runtime verification. The release tag is `m3-complete`.
 
 **Baseline Frozen Tag:** `m2-c-complete` (`9eaf214`)  

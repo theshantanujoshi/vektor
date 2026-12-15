@@ -32,7 +32,7 @@ Capture files default to this location.
 
 ### Observation lines
 
-Each observation line carries a nonnegative race time in milliseconds. The native plugin targets a 60 Hz cadence. The Data Sender bridge writes received samples with increasing race times. [Native plugin](../plugins/openplanet_vektor/main.as) ? [Data Sender bridge](../src/vektor/overlay/datasender.py)
+Each observation line carries a nonnegative race time in milliseconds. The native plugin targets a 60 Hz cadence. The Data Sender bridge writes received samples with increasing race times. [Native plugin](../plugins/openplanet_vektor/main.as) · [Data Sender bridge](../src/vektor/overlay/datasender.py)
 
 | Field | Type | Description |
 |---|---|---|
