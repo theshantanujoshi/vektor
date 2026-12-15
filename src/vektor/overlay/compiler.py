@@ -169,7 +169,11 @@ def resolve_overlay_context(
         key=lambda r: r.created_at,
         reverse=True,
     )
-    map_name = named_runs[0].context.map_name if named_runs else None
+    from vektor.adapters.trackmania.map_names import local_map_names
+
+    map_name = local_map_names().resolve(
+        map_uid, named_runs[0].context.map_name if named_runs else None
+    )
 
     return ResolvedOverlayContext(
         map_uid=map_uid,

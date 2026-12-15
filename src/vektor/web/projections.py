@@ -10,6 +10,7 @@ from typing import Any
 
 import numpy as np
 
+from vektor.adapters.trackmania.map_names import local_map_names
 from vektor.alignment.segments import TrackSegment, compute_segment_outcomes, partition_segments
 from vektor.alignment.spatial import AlignedTrajectory, align_run_to_track
 from vektor.alignment.track_geometry import TrackGeometry, infer_track_geometry_from_runs
@@ -56,6 +57,7 @@ class ProjectionService:
 
     def __init__(self, store: LocalRunStore, *, cache_size: int = 32) -> None:
         self.store = store
+        self._map_names = local_map_names()
         self._cache_size = max(1, cache_size)
         self._cache: OrderedDict[
             tuple[Any, ...],
@@ -130,7 +132,9 @@ class ProjectionService:
             comparability_key=run.context.comparability_key(),
             game=run.context.game,
             map_or_seed=run.context.map_or_seed,
-            map_name=run.context.map_name,
+            map_name=self._map_names.resolve(run.context.map_or_seed, run.context.map_name)
+            if run.context.game in {"trackmania", "trackmania_2020"}
+            else run.context.map_name,
             ruleset=run.context.ruleset,
             patch=run.context.patch,
             is_reference=run.context.is_reference,
@@ -169,7 +173,7 @@ class ProjectionService:
         curations = self._curations()
         summaries = [self.summarize_run(r, curations=curations) for r in runs]
         groups_map: dict[str, dict[str, Any]] = {}
-        for r in runs:
+        for r, summary in zip(runs, summaries, strict=True):
             ck = r.context.comparability_key()
             grp = groups_map.setdefault(
                 ck,
@@ -177,13 +181,15 @@ class ProjectionService:
                     "comparability_key": ck,
                     "game": r.context.game,
                     "map_or_seed": r.context.map_or_seed,
-                    "map_name": r.context.map_name,
+                    "map_name": summary.map_name,
                     "ruleset": r.context.ruleset,
                     "patch": r.context.patch,
                     "player_run_count": 0,
                     "reference_run_count": 0,
                 },
             )
+            if not grp["map_name"] and summary.map_name:
+                grp["map_name"] = summary.map_name
             if r.context.is_reference:
                 grp["reference_run_count"] += 1
             else:

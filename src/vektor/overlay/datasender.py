@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import socket
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from vektor.adapters.trackmania.map_names import LocalMapNames, local_map_names
 from vektor.overlay.compiler import (
     OverlayNoReferencesError,
     OverlayNotFoundError,
@@ -21,6 +24,8 @@ from vektor.overlay.models import OverlayBrief, OverlayFrameState
 from vektor.overlay.prefs import OverlayPrefsStore
 from vektor.overlay.runtime import OverlayStateMachine
 from vektor.storage.store import LocalRunStore
+
+logger = logging.getLogger(__name__)
 
 _SURFACE_BY_ID: dict[int, str] = {
     2: "Grass",
@@ -139,6 +144,7 @@ class LiveHudSnapshot:
     speed_kmh: float = 0.0
     t_ms: int | None = None
     frame: OverlayFrameState | None = None
+    capture_error: str | None = None
 
 
 @dataclass
@@ -163,11 +169,13 @@ class DataSenderSession:
         *,
         config: DataSenderConfig | None = None,
         clock: Callable[[], float] = time.monotonic,
+        map_names: LocalMapNames | None = None,
     ) -> None:
         self.store = store
         self.prefs_store = prefs_store
         self.config = config or DataSenderConfig()
         self._clock = clock
+        self._map_names = map_names or local_map_names()
 
         self.connected = False
         self._mlfeed_available = True
@@ -190,6 +198,7 @@ class DataSenderSession:
         self._post_finish_refreshed = False
 
         self._active_capture: _ActiveCapture | None = None
+        self._capture_error: str | None = None
         self._last_saved_capture: str | None = None
         self._last_db_check_at = -1e9
         self._last_db_token = self._read_db_state_token()
@@ -254,6 +263,7 @@ class DataSenderSession:
             speed_kmh=speed_kmh,
             t_ms=t_ms,
             frame=frame,
+            capture_error=self._capture_error,
         )
 
     def set_connected(self, connected: bool) -> LiveHudSnapshot:
@@ -275,6 +285,7 @@ class DataSenderSession:
             self._machine = None
             self._brief_status = "waiting_map"
             return
+        self._map_name = self._map_names.resolve(map_uid, self._map_name)
         try:
             brief = compile_overlay_brief(
                 self.store,
@@ -283,7 +294,7 @@ class DataSenderSession:
                 prefs_store=self.prefs_store,
             )
             self._brief = brief
-            self._map_name = brief.map_name or self._map_name
+            self._map_name = self._map_name or self._map_names.resolve(map_uid, brief.map_name)
             self._machine = OverlayStateMachine(brief)
             self._brief_status = "ready"
         except OverlayNotFoundError:
@@ -301,16 +312,25 @@ class DataSenderSession:
 
     def _start_capture(self, map_uid: str, *, is_ghost: bool) -> None:
         self._close_capture()
-        if not self.config.auto_capture or not map_uid or self.config.capture_dir is None:
+        if (
+            not self.config.auto_capture
+            or not map_uid
+            or self.config.capture_dir is None
+            or self._capture_error
+        ):
             return
         map_folder = self.config.capture_dir / map_uid
-        map_folder.mkdir(parents=True, exist_ok=True)
         stamp = int(time.time())
         ms_part = int((self._clock() * 1000.0) % 1000)
         run_id = f"ds_{map_uid}_{stamp}_{ms_part:03d}"
         part_path = map_folder / f"{run_id}.jsonl.part"
         final_path = map_folder / f"{run_id}.jsonl"
-        fh = part_path.open("w", encoding="utf-8", newline="\n")
+        try:
+            map_folder.mkdir(parents=True, exist_ok=True)
+            fh = part_path.open("w", encoding="utf-8", newline="\n")
+        except OSError as exc:
+            self._capture_fault(exc)
+            return
         meta = {
             "type": "metadata",
             "run_id": run_id,
@@ -321,7 +341,13 @@ class DataSenderSession:
             "ruleset": self.config.ruleset,
             "is_spectated_ghost": is_ghost,
         }
-        fh.write(json.dumps(meta, separators=(",", ":")) + "\n")
+        try:
+            fh.write(json.dumps(meta, separators=(",", ":")) + "\n")
+        except OSError as exc:
+            self._capture_fault(exc)
+            with suppress(OSError):
+                fh.close()
+            return
         self._active_capture = _ActiveCapture(
             run_id=run_id,
             map_uid=map_uid,
@@ -374,9 +400,20 @@ class DataSenderSession:
             "rr_surface": surfaces[3],
             "ground_contact": ground_contact,
         }
-        cap.handle.write(json.dumps(row, separators=(",", ":")) + "\n")
+        try:
+            cap.handle.write(json.dumps(row, separators=(",", ":")) + "\n")
+        except OSError as exc:
+            self._capture_fault(exc)
+            self._close_capture()
+            return
         cap.samples_written += 1
         cap.max_speed_ms = max(cap.max_speed_ms, speed_ms)
+
+    def _capture_fault(self, exc: OSError) -> None:
+        self._capture_error = (
+            "Recording paused · storage error. Check free space and restart capture."
+        )
+        logger.error("Capture storage failed; partial file retained: %s", exc)
 
     def _close_capture(self, *, completed: bool = False) -> None:
         cap = self._active_capture
@@ -385,36 +422,45 @@ class DataSenderSession:
         self._active_capture = None
         try:
             cap.handle.flush()
-            cap.handle.close()
+        except OSError as exc:
+            self._capture_fault(exc)
         finally:
-            should_save = cap.samples_written >= 2 and (
-                completed
-                or (
-                    not self._mlfeed_available
-                    and cap.samples_written >= 60
-                    and cap.max_speed_ms >= 5.0
-                )
+            try:
+                cap.handle.close()
+            except OSError as exc:
+                self._capture_fault(exc)
+        # Never publish or delete a partial capture after a failed write/flush/close.
+        if self._capture_error:
+            return
+        should_save = cap.samples_written >= 2 and (
+            completed
+            or (
+                not self._mlfeed_available and cap.samples_written >= 60 and cap.max_speed_ms >= 5.0
             )
+        )
+        try:
             if should_save:
                 os.replace(cap.part_path, cap.final_path)
                 self._last_saved_capture = str(cap.final_path)
             else:
                 cap.part_path.unlink(missing_ok=True)
+        except OSError as exc:
+            self._capture_fault(exc)
 
     def close(self) -> None:
         self._close_capture()
         self.connected = False
 
-    def _handle_race_data(self, data: dict[str, Any]) -> None:
-        if not data.get("available"):
-            if data.get("reason") == "mlfeed_race_data_dependency_unavailable":
-                self._mlfeed_available = False
-            return
-        self._mlfeed_available = True
+    def _update_map(self, data: dict[str, Any]) -> None:
         map_uid = str(data.get("map") or "").strip() or (self.config.map_uid_fallback or "")
         if map_uid and map_uid != self._current_map_uid:
             self._close_capture()
             self._current_map_uid = map_uid
+            self._map_name = None
+            self._ml_race_time_ms = None
+            self._ml_is_finished = False
+            self._ml_is_ghost = False
+            self._ml_updated_at = -1e9
             self._last_race_start_time = None
             self._run_wall_origin_ms = None
             self._last_sim_t_ms = None
@@ -422,6 +468,17 @@ class DataSenderSession:
             self._finish_cooldown_at = None
             self._post_finish_refreshed = False
             self._refresh_brief(map_uid)
+            self._latest = self._build_snapshot(
+                has_vehicle=False, is_finished=False, speed_kmh=0.0, t_ms=None, frame=None
+            )
+
+    def _handle_race_data(self, data: dict[str, Any]) -> None:
+        if not data.get("available"):
+            if data.get("reason") == "mlfeed_race_data_dependency_unavailable":
+                self._mlfeed_available = False
+            return
+        self._mlfeed_available = True
+        self._update_map(data)
         lp = data.get("localPlayer")
         if isinstance(lp, dict):
             self._ml_updated_at = self._clock()
@@ -437,6 +494,7 @@ class DataSenderSession:
                 self._mlfeed_available = False
             return
         self._mlfeed_available = True
+        self._update_map(data)
         local_p = data.get("localPlayer")
         if not isinstance(local_p, dict):
             for p in data.get("players", []) or []:

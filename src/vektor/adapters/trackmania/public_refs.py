@@ -37,9 +37,13 @@ class GbxHeaderInfo(BaseModel):
     extraction_note: str
 
 
-def inspect_gbx_header(path: Path) -> GbxHeaderInfo:
+def inspect_gbx_header(path: Path, *, header_only: bool = False) -> GbxHeaderInfo:
     """Inspect GBX binary header & XML user-data block safely in pure Python."""
-    data = path.read_bytes()
+    if header_only:
+        with path.open("rb") as source:
+            data = source.read(65536)
+    else:
+        data = path.read_bytes()
     if len(data) < 13 or data[:3] != b"GBX":
         raise ValueError(f"{path} is not a valid GBX binary file (missing GBX magic header)")
 
