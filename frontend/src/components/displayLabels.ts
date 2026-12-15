@@ -8,7 +8,13 @@ export function readableText(text: string): string {
 /** Presentation labels only. Stored identifiers remain available for API calls and details. */
 export function mapLabel(name: string | null | undefined, uid: string): string {
   const clean = name?.replace(/\$[0-9a-f]{3}|\$[a-z<>]/gi, "").trim();
-  return clean && clean !== uid ? clean : "Trackmania map";
+  if (clean && clean !== uid && clean !== "Trackmania map") return clean;
+  if (!uid) return "Trackmania map";
+  let code = 2166136261;
+  for (let index = 0; index < uid.length; index++) {
+    code = Math.imul(code ^ uid.charCodeAt(index), 16777619) >>> 0;
+  }
+  return `Unnamed track · ${code.toString(16).toUpperCase().padStart(8, "0")}`;
 }
 
 export function playerLabel(id: string): string {

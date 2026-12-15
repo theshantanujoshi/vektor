@@ -698,6 +698,7 @@ select:focus-visible,
 .library-lap small { font-size: .63em; }
 .library-lap span { display: flex; gap: 3px; align-items: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11px; }
 .library-meta { flex-wrap: wrap; font-size: 11px; line-height: 1.4; color: var(--text-muted); }
+.library-track { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 1.5; color: var(--text-secondary); }
 .lap-sheet { color: var(--text-primary); }
 .sheet-heading, .sheet-settings, .sample-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
 .sheet-heading { padding-bottom: 12px; border-bottom: 2px solid var(--text-primary); }

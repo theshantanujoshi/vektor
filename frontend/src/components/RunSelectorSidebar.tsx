@@ -81,7 +81,8 @@ export function RunSelectorSidebar({
     return (
       r.run_id.toLowerCase().includes(normalizedQuery) ||
       r.player_id.toLowerCase().includes(normalizedQuery) ||
-      (r.map_name ?? r.map_or_seed).toLowerCase().includes(normalizedQuery)
+      r.map_or_seed.toLowerCase().includes(normalizedQuery) ||
+      mapLabel(r.map_name, r.map_or_seed).toLowerCase().includes(normalizedQuery)
     );
   });
 
@@ -285,6 +286,7 @@ export function RunSelectorSidebar({
                       <strong>{secs}<small> s</small></strong>
                       <span>{run.is_reference && <Trophy size={12} aria-hidden="true" />}{run.is_reference ? "Reference" : playerLabel(run.player_id)}</span>
                     </div>
+                    <span className="library-track" title={run.map_or_seed}>{mapLabel(run.map_name, run.map_or_seed)}</span>
                     <div className="library-meta">
                       <time dateTime={run.created_at}>{new Date(run.created_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</time>
                       {run.has_attributions && (

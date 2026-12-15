@@ -7,6 +7,7 @@ import type {
 } from "../types/vektor";
 import { NarratorCard } from "./NarratorCard";
 import { segmentLabel } from "./segmentLabel";
+import { readableText } from "./displayLabels";
 import "./comparison.css";
 
 interface AttributionPanelProps {
@@ -255,7 +256,7 @@ export function AttributionPanel({
                   </div>
 
                   <p className={`vk-prose mt-2 max-w-[70ch] text-[12.5px] leading-relaxed text-[var(--text-secondary)] ${isSelected ? "pl-3" : ""}`}>
-                    {attr.explanation_summary}
+                    {readableText(attr.explanation_summary)}
                   </p>
 
                   <dl className={`mt-2.5 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3 ${isSelected ? "pl-3" : ""}`}>

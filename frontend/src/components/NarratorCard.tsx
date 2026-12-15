@@ -1,4 +1,6 @@
 import { AlertTriangle, CheckCircle2, Loader2, RefreshCw, Sparkles } from "lucide-react";
+import { readableText } from "./displayLabels";
+import { segmentLabel } from "./segmentLabel";
 import type {
   HypothesisVerifyStructuredOutput,
   NarrationRecord,
@@ -117,19 +119,19 @@ export function NarratorCard({ record, onRegenerate, isPending = false }: Narrat
       ) : isReady && isRunDebriefOutput(record) ? (
         <div className="mt-3 space-y-2.5 text-[11.5px] text-[var(--text-secondary)]">
           <div className="text-[12.5px] font-semibold text-[var(--text-primary)]">
-            {record.structured_output.headline}
+            {readableText(record.structured_output.headline)}
           </div>
           <p className="vk-prose max-w-[72ch] leading-relaxed">
-            {record.structured_output.causal_summary}
+            {readableText(record.structured_output.causal_summary)}
           </p>
           {record.structured_output.priority_actions.length > 0 && (
             <ul className="space-y-1.5 border-t border-[var(--border-subtle)] pt-2">
               {record.structured_output.priority_actions.map((cue, idx) => (
-                <li key={`${cue.segment_id}-${idx}`} className="flex flex-wrap items-baseline gap-2">
-                  <span className="vk-chip vk-chip-accent font-mono">{cue.segment_id}</span>
-                  <span className="text-[var(--text-primary)]">{cue.action}</span>
+                <li key={`${segmentLabel(cue.segment_id)}-${idx}`} className="flex flex-wrap items-baseline gap-2">
+                  <span className="vk-chip vk-chip-accent font-mono">{segmentLabel(cue.segment_id)}</span>
+                  <span className="text-[var(--text-primary)]">{readableText(cue.action)}</span>
                   <span className="font-mono text-[10px] text-[var(--text-muted)]">
-                    ({cue.target_summary})
+                    ({readableText(cue.target_summary)})
                   </span>
                 </li>
               ))}
@@ -139,33 +141,33 @@ export function NarratorCard({ record, onRegenerate, isPending = false }: Narrat
             <p className="vk-alert vk-alert-warning px-2.5 py-1.5 text-[10.5px]">
               <span>
                 <strong className="font-semibold">Alternative:</strong>{" "}
-                {record.structured_output.alternative_caveat}
+                {readableText(record.structured_output.alternative_caveat)}
               </span>
             </p>
           )}
           <p className="text-[10px] text-[var(--text-muted)]">
-            {record.structured_output.confidence_note}
+            {readableText(record.structured_output.confidence_note)}
           </p>
         </div>
       ) : isReady && isHypothesisVerifyOutput(record) ? (
         <div className="mt-3 space-y-2 text-[11.5px] text-[var(--text-secondary)]">
           <div className="text-[12.5px] font-semibold text-[var(--text-primary)]">
-            {record.structured_output.headline}
+            {readableText(record.structured_output.headline)}
           </div>
           <p className="vk-prose max-w-[72ch] leading-relaxed">
-            {record.structured_output.verdict_explanation}
+            {readableText(record.structured_output.verdict_explanation)}
           </p>
           <p className="vk-prose max-w-[72ch]">
             <strong className="font-semibold text-[var(--text-primary)]">Evidence:</strong>{" "}
-            {record.structured_output.evidence_breakdown}
+            {readableText(record.structured_output.evidence_breakdown)}
           </p>
           <p className="vk-prose max-w-[72ch]">
             <strong className="font-semibold text-[var(--text-primary)]">Next step:</strong>{" "}
-            {record.structured_output.next_step}
+            {readableText(record.structured_output.next_step)}
           </p>
           {record.structured_output.caveat && (
             <p className="text-[10px] text-[var(--text-muted)]">
-              {record.structured_output.caveat}
+              {readableText(record.structured_output.caveat)}
             </p>
           )}
         </div>
@@ -183,7 +185,7 @@ export function NarratorCard({ record, onRegenerate, isPending = false }: Narrat
             </p>
           )}
           <pre className="whitespace-pre-wrap rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 font-sans text-[11px] leading-relaxed text-[var(--text-secondary)]">
-            {record.deterministic_markdown || record.rendered_markdown}
+            {readableText(record.deterministic_markdown || record.rendered_markdown)}
           </pre>
         </div>
       )}

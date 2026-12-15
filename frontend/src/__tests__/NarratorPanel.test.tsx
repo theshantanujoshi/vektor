@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
+import { NarratorCard } from "../components/NarratorCard";
 import type {
   CoachingHypothesis,
   NarrationRecord,
@@ -125,6 +126,23 @@ function makeProjection(): RunProjectionDTO {
 describe("M3 NarratorPanel & Config integration in App", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("uses readable segment names in saved offline fallback explanations", () => {
+    const record: NarrationRecord = {
+      narration_id: "offline", scope: "run_debrief", target_id: RUN.run_id,
+      comparability_key: RUN.comparability_key, input_hash: "hash",
+      prompt_version: "m3.v1", validator_version: "m3.v1", model_id: "local-model",
+      base_url: "http://127.0.0.1:11434/v1", status: "unavailable", is_stale: false,
+      structured_output: null, rendered_markdown: "", grounding: null, latency_ms: null,
+      deterministic_markdown: "**seg_02_corner_left** accounts for 439 ms. Brake before seg_02_corner_left.",
+      error_code: "ENDPOINT_OFFLINE", error_message: "Local model server is offline.",
+      attempt_count: 1, created_at: RUN.created_at, updated_at: RUN.created_at, completed_at: null,
+    };
+    const { container } = render(<NarratorCard record={record} onRegenerate={() => undefined} />);
+    expect(container).toHaveTextContent("Segment 2 · left corner");
+    expect(container).toHaveTextContent("439 ms");
+    expect(container).not.toHaveTextContent("seg_02_corner_left");
   });
 
   it("configures model, polls run narration queued->ready, handles stale/unavailable, and explains hypothesis outcome", async () => {
@@ -363,7 +381,7 @@ describe("M3 NarratorPanel & Config integration in App", () => {
     await waitFor(
       () =>
         expect(
-          screen.getByText(/Cut braking overlap in seg_02_corner_left/i),
+          screen.getByText(/Cut braking overlap in Segment 2.*left corner/i),
         ).toBeInTheDocument(),
       { timeout: 3000 },
     );
