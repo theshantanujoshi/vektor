@@ -69,6 +69,35 @@ def test_surface_id_mapping_handles_air_null_and_surfaces() -> None:
     assert surface_name_from_id(77) == "Plastic"
 
 
+def test_track_change_clears_previous_name_timing_and_hud(tmp_path: Path) -> None:
+    from vektor.overlay.models import OverlayFrameState
+
+    store = LocalRunStore(tmp_path / "store")
+    session = DataSenderSession(store, OverlayPrefsStore(store.base_dir))
+    session.set_connected(True)
+    session.handle_message(
+        {"type": "snapshot", "source": "race_data", "data": {"available": True, "map": "track-one"}}
+    )
+    session._map_name = "First track"
+    session._ml_race_time_ms = 21966
+    session._ml_is_finished = True
+    session._latest = replace(
+        session.latest_snapshot,
+        has_vehicle=True,
+        t_ms=21966,
+        frame=OverlayFrameState(t_ms=21966, mode="racing", s_m=100, speed_kmh=120),
+    )
+    changed = session.handle_message(
+        {"type": "snapshot", "source": "race_data", "data": {"available": True, "map": "track-two"}}
+    )
+    assert changed.map_uid == "track-two"
+    assert changed.map_name != "First track"
+    assert changed.frame is None
+    assert changed.t_ms is None
+    assert session._ml_race_time_ms is None
+    assert session._ml_is_finished is False
+
+
 def test_datasender_session_streams_into_mirror_writes_jsonl_and_preserves_hypotheses(
     tmp_path: Path,
 ) -> None:
@@ -202,7 +231,8 @@ def test_hud_labels_hide_internal_ids_and_prioritize_lap_time() -> None:
         recording_samples=1095,
     )
     lines = format_hud_state(snap)
-    assert lines.header == "Trackmania map"
+    assert lines.header.startswith("Unnamed track")
+    assert uid not in lines.header
     assert lines.primary_value == "21.966 s"
     assert lines.speed_value == "182 km/h"
     assert "1095" not in lines.comparison_label

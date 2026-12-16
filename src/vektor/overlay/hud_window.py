@@ -8,7 +8,9 @@ import sys
 import threading
 from dataclasses import dataclass
 
+from vektor.adapters.trackmania.map_names import map_display_name
 from vektor.overlay.datasender import LiveHudSnapshot
+from vektor.overlay.hud_background import load_background_bitmap
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,6 +34,9 @@ class HudDisplayLines:
     speed_value: str = ""
     comparison_label: str = ""
     has_reference: bool = False
+    reference_available: bool = False
+    coaching_message: str = "Finish the lap to save"
+    coaching_hint: str = "Set a reference in lap review"
 
 
 def _segment_label(identifier: str) -> str:
@@ -45,12 +50,11 @@ def _segment_label(identifier: str) -> str:
 
 
 def _map_label(snap: LiveHudSnapshot) -> str:
-    name = re.sub(r"\$[0-9a-fA-F]{3}|\$[a-zA-Z<>]", "", snap.map_name or "").strip()
-    return name if name and name != snap.map_uid else "Trackmania map"
+    return map_display_name(snap.map_name, snap.map_uid)
 
 
 def format_hud_state(snap: LiveHudSnapshot) -> HudDisplayLines:
-    """Project LiveHudSnapshot into crisp single-card display lines cleanly."""
+    """Project LiveHudSnapshot into the horizontal driving instrument strip."""
     if not snap.connected:
         return HudDisplayLines(
             visible=False,
@@ -78,6 +82,15 @@ def format_hud_state(snap: LiveHudSnapshot) -> HudDisplayLines:
     primary_value = f"{max(0, snap.t_ms) / 1000:.3f} s" if snap.t_ms is not None else "—"
     comparison_label = "Recording lap" if snap.recording_samples else "Ready to record"
     has_reference = fr is not None and fr.delta_ms is not None
+    reference_available = snap.brief_status == "ready" or fr is not None
+    coaching_message = (
+        "Follow your reference line" if reference_available else "Finish the lap to save"
+    )
+    coaching_hint = (
+        "Waiting for the next coaching cue"
+        if reference_available
+        else "Set a reference in lap review"
+    )
     if has_reference:
         primary_label = "Pace vs reference"
         primary_value = f"{fr.delta_ms / 1000:+.3f} s"
@@ -87,6 +100,8 @@ def format_hud_state(snap: LiveHudSnapshot) -> HudDisplayLines:
     if fr is not None and fr.mode == "prestart":
         primary_label = "Ready for your next lap"
         primary_value = "Ready"
+        coaching_message = "Ready for your next lap"
+        coaching_hint = "Start when ready"
 
     if fr is not None and fr.delta_ms is not None:
         dt_sign = "+" if fr.delta_ms >= 0 else "-"
@@ -128,13 +143,19 @@ def format_hud_state(snap: LiveHudSnapshot) -> HudDisplayLines:
         flash_detail = fr.flash.detail
 
     footer_parts = []
+    if snap.capture_error:
+        footer_parts.append(snap.capture_error)
+        coaching_message = "Recording paused"
+        coaching_hint = "Check storage, then restart capture"
+        mode_tag = "PAUSED"
+        cue_title = cue_body = flash_headline = flash_detail = flash_verdict = None
     if not snap.mlfeed_available:
         footer_parts.append("Race timing unavailable · check MLFeed")
     if fr is not None and fr.respawn_resets > 0:
         footer_parts.append(f"{fr.respawn_resets} respawns")
 
     visible = True
-    if snap.is_finished and flash_headline is None:
+    if snap.is_finished and flash_headline is None and not snap.capture_error:
         visible = False
 
     return HudDisplayLines(
@@ -155,6 +176,9 @@ def format_hud_state(snap: LiveHudSnapshot) -> HudDisplayLines:
         speed_value=f"{snap.speed_kmh:.0f} km/h",
         comparison_label=comparison_label,
         has_reference=has_reference,
+        reference_available=reference_available,
+        coaching_message=coaching_message,
+        coaching_hint=coaching_hint,
     )
 
 
@@ -195,6 +219,21 @@ def _build_win32_apis():  # pragma: no cover - Windows-only ctypes bindings
     gdi32.SetBkMode.restype = ctypes.c_int
     gdi32.SetTextColor.argtypes = [wintypes.HDC, wintypes.COLORREF]
     gdi32.SetTextColor.restype = wintypes.COLORREF
+    gdi32.CreateCompatibleDC.argtypes = [wintypes.HDC]
+    gdi32.CreateCompatibleDC.restype = wintypes.HDC
+    gdi32.DeleteDC.argtypes = [wintypes.HDC]
+    gdi32.BitBlt.argtypes = [
+        wintypes.HDC,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        wintypes.HDC,
+        ctypes.c_int,
+        ctypes.c_int,
+        wintypes.DWORD,
+    ]
+    gdi32.BitBlt.restype = wintypes.BOOL
 
     user32.DefWindowProcW.argtypes = [
         wintypes.HWND,
@@ -305,10 +344,10 @@ class Win32OverlayHud:
     def __init__(
         self,
         *,
-        x: int = 36,
-        y: int = 36,
-        width: int = 440,
-        height: int = 224,
+        x: int | None = None,
+        y: int = 24,
+        width: int = 1000,
+        height: int = 104,
         alpha: int = 248,
     ) -> None:
         self.x = x
@@ -411,19 +450,27 @@ class Win32OverlayHud:
         def rgb(r: int, g: int, b: int) -> int:
             return r | (g << 8) | (b << 16)
 
-        bg_brush = gdi32.CreateSolidBrush(rgb(16, 23, 32))
-        border_brush = gdi32.CreateSolidBrush(rgb(53, 68, 91))
-        bar_bg_brush = gdi32.CreateSolidBrush(rgb(38, 48, 74))
-        bar_tick_brush = gdi32.CreateSolidBrush(rgb(100, 116, 139))
-        bar_fg_brush = gdi32.CreateSolidBrush(rgb(124, 163, 255))
+        screen_width = user32.GetSystemMetrics(0)
+        self.width = min(self.width, max(1, screen_width - 48))
+        background_bitmap = load_background_bitmap(self.width, self.height)
+        background_dc = gdi32.CreateCompatibleDC(None) if background_bitmap else None
+        background_previous = (
+            gdi32.SelectObject(background_dc, background_bitmap) if background_dc else None
+        )
+        bg_brush = gdi32.CreateSolidBrush(rgb(18, 18, 18))
+        border_brush = gdi32.CreateSolidBrush(rgb(82, 82, 80))
+        bar_bg_brush = gdi32.CreateSolidBrush(rgb(75, 75, 72))
+        bar_tick_brush = gdi32.CreateSolidBrush(rgb(178, 178, 170))
+        bar_fg_brush = gdi32.CreateSolidBrush(rgb(245, 245, 242))
         bar_warn_brush = gdi32.CreateSolidBrush(rgb(245, 158, 11))
         font_mode = gdi32.CreateFontW(-13, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 4, 0, "Segoe UI")
         font_header = gdi32.CreateFontW(-14, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 4, 0, "Segoe UI")
-        font_primary = gdi32.CreateFontW(-40, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 4, 0, "Bahnschrift")
+        font_primary = gdi32.CreateFontW(-30, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 4, 0, "Bahnschrift")
         font_metric = gdi32.CreateFontW(-20, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 4, 0, "Bahnschrift")
         font_small = gdi32.CreateFontW(-14, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 4, 0, "Segoe UI")
         font_micro = gdi32.CreateFontW(-12, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 4, 0, "Segoe UI")
         gdi_objects = (
+            background_bitmap,
             bg_brush,
             border_brush,
             bar_bg_brush,
@@ -445,6 +492,8 @@ class Win32OverlayHud:
                 return
             rc = wintypes.RECT(0, 0, self.width, self.height)
             user32.FillRect(hdc, ctypes.byref(rc), bg_brush)
+            if background_dc:
+                gdi32.BitBlt(hdc, 0, 0, self.width, self.height, background_dc, 0, 0, 0x00CC0020)
             user32.FrameRect(hdc, ctypes.byref(rc), border_brush)
             gdi32.SetBkMode(hdc, 1)  # TRANSPARENT
             initial_obj = gdi32.SelectObject(hdc, font_header)
@@ -461,144 +510,158 @@ class Win32OverlayHud:
                 color: int,
                 font: int,
                 align: int = 0,
+                wrap: bool = False,
             ) -> None:
                 if not text:
                     return
                 gdi32.SelectObject(hdc, font)
                 gdi32.SetTextColor(hdc, color)
                 box = wintypes.RECT(left, top, right, top + height)
-                user32.DrawTextW(hdc, text, -1, ctypes.byref(box), 0x00008020 | align)
+                flags = 0x00008010 if wrap else 0x00008020
+                user32.DrawTextW(hdc, text, -1, ctypes.byref(box), flags | align)
 
-            # Keep one stable reading order at driving speed.
-            draw_text("vektor", 18, 12, 94, 22, rgb(124, 163, 255), font_mode)
-            draw_text(
-                lines.header,
-                100,
-                12,
-                self.width - 18,
-                22,
-                rgb(203, 213, 225),
-                font_header,
-                align=0x00000002,
+            # Five fixed zones keep telemetry and coaching in stable positions.
+            track_end = int(self.width * 0.21)
+            pace_end = int(self.width * 0.40)
+            speed_end = int(self.width * 0.52)
+            line_end = int(self.width * 0.69)
+            muted = rgb(220, 220, 215)
+            white = rgb(248, 250, 252)
+            cobalt = rgb(245, 245, 242)
+            for edge in (track_end, pace_end, speed_end, line_end):
+                divider = wintypes.RECT(edge, 18, edge + 1, self.height - 18)
+                user32.FillRect(hdc, ctypes.byref(divider), border_brush)
+
+            mode = {"CAPTURE": "RECORDING", "RACING": "LIVE", "PRESTART": "READY"}.get(
+                lines.mode_tag, lines.mode_tag
             )
+            draw_text(f"vektor  /  {mode}", 16, 15, track_end - 14, 20, cobalt, font_mode)
+            draw_text(lines.header, 16, 43, track_end - 14, 24, white, font_small)
+            draw_text("Local telemetry", 16, 72, track_end - 14, 18, muted, font_micro)
+            primary_color = white
+            draw_text(lines.primary_label, track_end + 16, 15, pace_end - 12, 19, muted, font_micro)
             draw_text(
-                lines.primary_label, 18, 45, self.width - 150, 20, rgb(164, 180, 200), font_header
+                lines.primary_value,
+                track_end + 14,
+                37,
+                pace_end - 12,
+                38,
+                primary_color,
+                font_primary,
             )
-            primary_color = rgb(248, 250, 252)
-            if lines.has_reference:
-                primary_color = (
-                    rgb(251, 113, 133) if lines.primary_value.startswith("+") else rgb(52, 211, 153)
+            pace_note = (
+                "Behind reference" if lines.primary_value.startswith("+") else "Ahead of reference"
+            )
+            if not lines.has_reference:
+                pace_note = (
+                    "Recording lap"
+                    if lines.comparison_label == "Recording lap"
+                    else "No reference yet"
                 )
+            if lines.reference_available and not lines.has_reference:
+                pace_note = (
+                    "Start when ready" if lines.mode_tag == "PRESTART" else "Waiting for pace"
+                )
+            draw_text(pace_note, track_end + 16, 76, pace_end - 12, 16, muted, font_micro)
+            draw_text("Speed", pace_end + 16, 15, speed_end - 12, 19, muted, font_micro)
             draw_text(
-                lines.primary_value, 16, 65, self.width - 130, 50, primary_color, font_primary
-            )
-            draw_text(
-                "Speed",
-                self.width - 130,
-                48,
-                self.width - 18,
-                18,
-                rgb(164, 180, 200),
-                font_micro,
-                align=0x00000002,
-            )
-            draw_text(
-                lines.speed_value,
-                self.width - 140,
-                77,
-                self.width - 18,
-                28,
-                rgb(248, 250, 252),
+                lines.speed_value.removesuffix(" km/h"),
+                pace_end + 16,
+                38,
+                speed_end - 12,
+                32,
+                white,
                 font_metric,
-                align=0x00000002,
             )
+            draw_text("km/h", pace_end + 16, 76, speed_end - 12, 16, muted, font_micro)
 
+            draw_text("Line position", speed_end + 16, 15, line_end - 14, 19, muted, font_micro)
             if lines.has_reference:
-                rail_top = 122
-                rail_rc = wintypes.RECT(18, rail_top, self.width - 18, rail_top + 4)
-                user32.FillRect(hdc, ctypes.byref(rail_rc), bar_bg_brush)
-                center_x = self.width // 2
-                tick = wintypes.RECT(center_x, rail_top - 2, center_x + 1, rail_top + 6)
+                rail_left, rail_right, rail_top = speed_end + 16, line_end - 16, 52
+                rail = wintypes.RECT(rail_left, rail_top, rail_right, rail_top + 4)
+                user32.FillRect(hdc, ctypes.byref(rail), bar_bg_brush)
+                center = (rail_left + rail_right) // 2
+                tick = wintypes.RECT(center, rail_top - 4, center + 1, rail_top + 8)
                 user32.FillRect(hdc, ctypes.byref(tick), bar_tick_brush)
-                px = int(18 + (self.width - 36) * lines.line_offset_fraction)
+                px = int(rail_left + (rail_right - rail_left) * lines.line_offset_fraction)
                 marker = wintypes.RECT(
-                    max(18, px - 2), rail_top - 3, min(self.width - 18, px + 3), rail_top + 7
+                    max(rail_left, px - 2), rail_top - 3, min(rail_right, px + 3), rail_top + 7
                 )
                 far_off_line = abs(lines.line_offset_fraction - 0.5) > 0.35
                 user32.FillRect(
                     hdc, ctypes.byref(marker), bar_warn_brush if far_off_line else bar_fg_brush
                 )
-                draw_text("Reference line", 18, 133, 210, 18, rgb(164, 180, 200), font_micro)
-                draw_text(
-                    lines.line_label,
-                    220,
-                    133,
-                    self.width - 18,
-                    18,
-                    rgb(164, 180, 200),
-                    font_micro,
-                    align=0x00000002,
-                )
+                draw_text(lines.line_label, rail_left, 76, rail_right, 16, muted, font_micro)
             else:
+                draw_text("—", speed_end + 16, 38, line_end - 14, 30, muted, font_metric)
                 draw_text(
-                    lines.comparison_label,
-                    18,
-                    124,
-                    self.width - 18,
-                    22,
-                    rgb(164, 180, 200),
-                    font_header,
+                    "Starts with lap" if lines.reference_available else "Needs a reference",
+                    speed_end + 16,
+                    76,
+                    line_end - 14,
+                    16,
+                    muted,
+                    font_micro,
                 )
 
-            divider = wintypes.RECT(18, 158, self.width - 18, 159)
-            user32.FillRect(hdc, ctypes.byref(divider), border_brush)
+            coach_left, coach_right = line_end + 16, self.width - 16
             if lines.flash_headline:
+                verdict = lines.flash_verdict or "Feedback"
                 color = (
                     rgb(52, 211, 153)
-                    if lines.flash_verdict == "PASSED"
-                    else (
-                        rgb(251, 113, 133)
-                        if lines.flash_verdict == "MISSED"
-                        else rgb(203, 213, 225)
-                    )
+                    if verdict == "PASSED"
+                    else rgb(251, 113, 133)
+                    if verdict == "MISSED"
+                    else cobalt
                 )
-                draw_text(lines.flash_headline, 18, 168, self.width - 18, 22, color, font_small)
+                draw_text(verdict.capitalize(), coach_left, 15, coach_right, 19, color, font_mode)
                 draw_text(
-                    lines.flash_detail or "",
-                    18,
-                    190,
-                    self.width - 18,
-                    18,
-                    rgb(164, 180, 200),
-                    font_micro,
+                    lines.flash_headline,
+                    coach_left,
+                    37,
+                    coach_right,
+                    36,
+                    white,
+                    font_small,
+                    wrap=True,
+                )
+                draw_text(
+                    lines.flash_detail or "", coach_left, 76, coach_right, 16, muted, font_micro
                 )
             elif lines.cue_title:
-                draw_text(
-                    lines.cue_title, 18, 166, self.width - 18, 18, rgb(124, 163, 255), font_micro
-                )
+                draw_text(lines.cue_title, coach_left, 15, coach_right, 19, cobalt, font_mode)
                 draw_text(
                     lines.cue_body or "",
-                    18,
-                    186,
-                    self.width - 18,
-                    23,
-                    rgb(248, 250, 252),
+                    coach_left,
+                    37,
+                    coach_right,
+                    36,
+                    white,
                     font_small,
+                    wrap=True,
+                )
+                draw_text(
+                    lines.footer or "Focus on the next corner",
+                    coach_left,
+                    76,
+                    coach_right,
+                    16,
+                    muted,
+                    font_micro,
                 )
             else:
+                draw_text("Coaching", coach_left, 15, coach_right, 19, cobalt, font_mode)
                 draw_text(
-                    lines.footer or "Finish the lap to save your recording",
-                    18,
-                    170,
-                    self.width - 18,
-                    26,
-                    rgb(203, 213, 225),
-                    font_small,
+                    lines.coaching_message, coach_left, 42, coach_right, 23, white, font_small
                 )
-
-            if lines.footer and (lines.cue_title or lines.flash_headline):
                 draw_text(
-                    lines.footer, 18, 209, self.width - 18, 14, rgb(164, 180, 200), font_micro
+                    lines.footer or lines.coaching_hint,
+                    coach_left,
+                    76,
+                    coach_right,
+                    16,
+                    muted,
+                    font_micro,
                 )
 
             if initial_obj:
@@ -660,6 +723,8 @@ class Win32OverlayHud:
             registered = True
             ex_style = 0x08000000 | 0x00080000 | 0x00000080 | 0x00000020 | 0x00000008
             # NOACTIVATE | LAYERED | TOOLWINDOW | TRANSPARENT | TOPMOST
+            if self.x is None:
+                self.x = max(0, (screen_width - self.width) // 2)
             hwnd = user32.CreateWindowExW(
                 ex_style,
                 cls_name,
@@ -683,6 +748,9 @@ class Win32OverlayHud:
             self._ready.set()
             if registered and h_inst is not None:
                 user32.UnregisterClassW(cls_name, h_inst)
+            if background_dc:
+                gdi32.SelectObject(background_dc, background_previous)
+                gdi32.DeleteDC(background_dc)
             for gdi_obj in gdi_objects:
                 if gdi_obj:
                     gdi32.DeleteObject(gdi_obj)
@@ -699,6 +767,9 @@ class Win32OverlayHud:
 
         if registered and h_inst is not None:
             user32.UnregisterClassW(cls_name, h_inst)
+        if background_dc:
+            gdi32.SelectObject(background_dc, background_previous)
+            gdi32.DeleteDC(background_dc)
         for gdi_obj in gdi_objects:
             if gdi_obj:
                 gdi32.DeleteObject(gdi_obj)

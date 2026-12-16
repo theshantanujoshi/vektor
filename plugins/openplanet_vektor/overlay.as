@@ -16,6 +16,9 @@ bool S_OverlayShowLineBar = true;
 [Setting category="Overlay HUD" name="HUD Background Alpha" min=0.25 max=1.0]
 float S_OverlayAlpha = 0.97f;
 
+// Small, bundled cover crop keeps GPU texture memory below half a megabyte.
+UI::Texture@ g_overlayBackground = UI::LoadTexture("assets/hud-background.png");
+
 class VektorTrackPoint {
     float sM;
     float x;
@@ -486,9 +489,17 @@ void TriggerFlashForCue(VektorCue@ cue) {
 
 void OverlayStep60Hz(CSceneVehicleVisState@ vis, int raceTimeMs) {
     if (!S_OverlayEnabled || vis is null) return;
-    if (g_brief is null || g_brief.points.Length < 2) return;
-
     g_curSpeedKmh = vis.WorldVel.Length() * 3.6f;
+    // Basic recording instruments must work before the first reference exists.
+    if (g_brief is null || g_brief.points.Length < 2) {
+        int nextMode = raceTimeMs < 0 ? 1 : 2;
+        if (g_hudMode != nextMode || raceTimeMs < g_lastRaceTimeMs) OverlayResetRunState();
+        g_hudMode = nextMode;
+        g_isDrivingActive = raceTimeMs >= 0;
+        g_lastRaceTimeMs = raceTimeMs;
+        g_hasDelta = false;
+        return;
+    }
 
     if (raceTimeMs < 0) {
         if (g_hudMode != 1) {
@@ -732,8 +743,17 @@ string HudSegmentLabel(const string &in id) {
 }
 
 string HudMapLabel() {
-    if (g_brief is null || g_brief.mapName == "" || g_brief.mapName == g_brief.mapUid) return "Trackmania map";
-    return g_brief.mapName;
+    if (g_brief is null) {
+        auto app = cast<CTrackMania>(GetApp());
+        if (app !is null && app.RootMap !is null && app.RootMap.MapInfo !is null) {
+            return StripFormatCodes(app.RootMap.MapInfo.Name);
+        }
+        return "Trackmania map";
+    }
+    if (g_brief.mapName != "" && g_brief.mapName != g_brief.mapUid && g_brief.mapName != "Trackmania map") return StripFormatCodes(g_brief.mapName);
+    uint code = 2166136261;
+    for (uint i = 0; i < g_brief.mapUid.Length; i++) code = (code ^ uint(g_brief.mapUid[i])) * 16777619;
+    return "Unnamed track · " + Text::Format("%08X", code);
 }
 
 string HudFeedbackLabel(const string &in headline) {
@@ -741,69 +761,118 @@ string HudFeedbackLabel(const string &in headline) {
     return parts.Length > 1 ? headline.Replace(parts[0], HudSegmentLabel(parts[0])) : headline;
 }
 
+// The native and desktop HUDs share the same five-zone instrument layout.
 void OverlayRender() {
     if (!S_OverlayEnabled) return;
     if (S_OverlayAutoHide && g_hudMode == 0) return;
     if (S_OverlayAutoHide && g_hudMode == 3 && g_flashVerdict == "") return;
 
-    UI::PushStyleColor(UI::Col::WindowBg, vec4(0.063f, 0.090f, 0.125f, S_OverlayAlpha));
-    UI::PushStyleColor(UI::Col::Border, vec4(0.21f, 0.27f, 0.36f, 1.0f));
-    UI::PushStyleVar(UI::StyleVar::WindowPadding, vec2(18, 14));
-    UI::PushStyleVar(UI::StyleVar::ItemSpacing, vec2(10, 8));
-    int flags = UI::WindowFlags::AlwaysAutoResize | UI::WindowFlags::NoCollapse;
+    float canvasWidth = float(Draw::GetWidth()) / UI::GetScale();
+    int width = int(Math::Min(1000.0f, canvasWidth - 48.0f));
+    UI::SetNextWindowPos((int(canvasWidth) - width) / 2, 24, UI::Cond::Always);
+    UI::SetNextWindowSize(width, 112, UI::Cond::Always);
+    UI::PushStyleColor(UI::Col::WindowBg, vec4(0.07f, 0.07f, 0.07f, S_OverlayAlpha));
+    UI::PushStyleColor(UI::Col::Border, vec4(0.32f, 0.32f, 0.31f, 1.0f));
+    UI::PushStyleColor(UI::Col::Text, vec4(0.97f, 0.98f, 0.99f, 1.0f));
+    UI::PushStyleColor(UI::Col::TextDisabled, vec4(0.86f, 0.86f, 0.84f, 1.0f));
+    UI::PushStyleVar(UI::StyleVar::WindowPadding, vec2(16, 12));
+    UI::PushStyleVar(UI::StyleVar::ItemSpacing, vec2(12, 6));
+    int flags = UI::WindowFlags::NoTitleBar | UI::WindowFlags::NoResize
+        | UI::WindowFlags::NoCollapse | UI::WindowFlags::NoSavedSettings
+        | UI::WindowFlags::NoFocusOnAppearing;
     if (UI::Begin("vektor Coaching HUD", S_OverlayEnabled, flags)) {
-        if (g_brief is null) {
-            UI::Text("vektor");
-            UI::TextDisabled("Open a lap with a reference to prepare coaching cues");
-        } else {
-            string modeTag = g_hudMode == 1
-                ? "\\$fb3COUNTDOWN\\$z"
-                : (g_hudMode == 3 ? "\\$9caFINISH\\$z" : "\\$6cfLIVE\\$z");
-            UI::Text(
-                "\\$7afvektor\\$z  " + modeTag + "  " + HudMapLabel()
-            );
-
-            if (g_hasDelta) {
-                string dtSign = g_curDeltaMs >= 0.0f ? "+" : "-";
-                string dtColor = g_curDeltaMs <= 0.0f ? "\\$2e7" : "\\$f46";
-                UI::Text(
-                    "Pace vs reference  " + dtColor + dtSign
-                    + Text::Format("%.3f s\\$z", Math::Abs(g_curDeltaMs) / 1000.0f)
-                );
-                UI::Text("Speed  " + Text::Format("%.0f km/h", g_curSpeedKmh));
-                if (S_OverlayShowLineBar) {
-                    float norm = Math::Clamp(0.5f + g_curLatOffsetM / 10.0f, 0.0f, 1.0f);
-                    UI::ProgressBar(norm, vec2(260, 10), Text::Format("Line %+.1f m", g_curLatOffsetM));
-                }
-            } else if (g_hudMode == 1) {
-                UI::TextDisabled("Pre-start focus preview • targets verify later in vektor");
+        if (g_overlayBackground !is null) {
+            vec2 position = UI::GetWindowPos();
+            vec2 size = UI::GetWindowSize();
+            vec2 imageSize = g_overlayBackground.GetSize();
+            float sourceAspect = imageSize.x / imageSize.y;
+            float aspect = size.x / size.y;
+            vec4 uv = vec4(0, 0, 1, 1);
+            if (sourceAspect > aspect) {
+                float fraction = aspect / sourceAspect;
+                uv = vec4((1.0f - fraction) * 0.5f, 0, (1.0f + fraction) * 0.5f, 1);
+            } else {
+                float fraction = sourceAspect / aspect;
+                uv = vec4(0, (1.0f - fraction) * 0.5f, 1, (1.0f + fraction) * 0.5f);
             }
+            UI::DrawList@ background = UI::GetWindowDrawList();
+            background.AddImage(g_overlayBackground, position, size, 0xFFFFFFFF, uv);
+            background.AddRectFilled(vec4(position.x, position.y, position.x + size.x, position.y + size.y), vec4(0, 0, 0, 0.72f));
+        }
+        if (UI::BeginTable("vektor-instruments", 5, UI::TableFlags::SizingStretchProp | UI::TableFlags::BordersInnerV)) {
+            UI::TableSetupColumn("Track", UI::TableColumnFlags::WidthStretch, 21.0f);
+            UI::TableSetupColumn("Pace", UI::TableColumnFlags::WidthStretch, 19.0f);
+            UI::TableSetupColumn("Speed", UI::TableColumnFlags::WidthStretch, 12.0f);
+            UI::TableSetupColumn("Line", UI::TableColumnFlags::WidthStretch, 17.0f);
+            UI::TableSetupColumn("Coaching", UI::TableColumnFlags::WidthStretch, 31.0f);
+            UI::TableNextColumn();
+            string modeTag = g_hudMode == 1 ? "READY" : (g_hudMode == 3 ? "FINISH" : "LIVE");
+            UI::Text("\\$fffvektor  /  " + modeTag + "\\$z");
+            UI::Text(HudMapLabel());
+            UI::TextDisabled("Local telemetry");
+            UI::TableNextColumn();
+
+            UI::TextDisabled(g_hasDelta ? "Pace vs reference" : "Lap time");
+            if (g_hasDelta) {
+                string color = "\\$fff";
+                UI::PushFontSize(30.0f);
+                UI::Text(color + Text::Format("%+.3f s\\$z", g_curDeltaMs / 1000.0f));
+                UI::PopFontSize();
+                UI::TextDisabled(g_curDeltaMs <= 0.0f ? "Ahead of reference" : "Behind reference");
+            } else {
+                UI::PushFontSize(30.0f);
+                UI::Text(g_hudMode == 1 ? "Ready" : Text::Format("%.3f s", Math::Max(0, g_lastRaceTimeMs) / 1000.0f));
+                UI::PopFontSize();
+                UI::TextDisabled(g_brief is null ? "No reference yet" : "Start when ready");
+            }
+            UI::TableNextColumn();
+
+            UI::TextDisabled("Speed");
+            UI::PushFontSize(24.0f);
+            UI::Text(Text::Format("%.0f", g_curSpeedKmh));
+            UI::PopFontSize();
+            UI::TextDisabled("km/h");
+            UI::TableNextColumn();
+
+            UI::TextDisabled("Line position");
+            if (g_hasDelta && S_OverlayShowLineBar) {
+                float norm = Math::Clamp(0.5f + g_curLatOffsetM / 10.0f, 0.0f, 1.0f);
+                float scale = UI::GetScale();
+                vec2 origin = UI::GetCursorScreenPos() + vec2(0, 16.0f * scale);
+                float railWidth = (float(width) * 0.17f - 32.0f) * scale;
+                UI::DrawList@ rail = UI::GetWindowDrawList();
+                rail.AddRectFilled(vec4(origin.x, origin.y, origin.x + railWidth, origin.y + 4.0f * scale), vec4(0.15f, 0.19f, 0.29f, 1));
+                float middle = origin.x + railWidth * 0.5f;
+                rail.AddLine(vec2(middle, origin.y - 4.0f * scale), vec2(middle, origin.y + 8.0f * scale), vec4(0.4f, 0.46f, 0.55f, 1));
+                float marker = origin.x + Math::Clamp(norm * railWidth, 2.0f * scale, railWidth - 2.0f * scale);
+                vec4 markerColor = Math::Abs(g_curLatOffsetM) > 3.5f ? vec4(0.96f, 0.62f, 0.04f, 1) : vec4(0.96f, 0.96f, 0.95f, 1);
+                rail.AddRectFilled(vec4(marker - 2.0f * scale, origin.y - 3.0f * scale, marker + 2.0f * scale, origin.y + 7.0f * scale), markerColor);
+                UI::Dummy(vec2(railWidth / scale, 36));
+                UI::TextDisabled(Text::Format("Line %+.1f m", g_curLatOffsetM));
+            } else {
+                UI::Text("—");
+                UI::TextDisabled(g_hasDelta ? "Line bar hidden" : "Needs a reference");
+            }
+            UI::TableNextColumn();
 
             VektorCue@ activeCue = GetActiveHudCue();
-            if (activeCue !is null) {
-                UI::Separator();
-                UI::TextDisabled(HudSegmentLabel(activeCue.segmentId));
-                UI::Text(activeCue.shortDrill.Replace(activeCue.segmentId, HudSegmentLabel(activeCue.segmentId)));
-                UI::TextDisabled(
-                    "Gain " + Text::Format(
-                        "%.0f-%.0f ms", activeCue.expectedGainLow, activeCue.expectedGainHigh
-                    )
-                    + " • window "
-                    + Text::Format("%.0f-%.0f m", activeCue.cueStartM, activeCue.sEndM)
-                );
-            }
-
             if (g_flashVerdict != "") {
-                UI::Separator();
-                string badge = g_flashVerdict == "passed"
-                    ? "\\$2e7[PASSED]\\$z "
-                    : (g_flashVerdict == "missed" ? "\\$f46[MISSED]\\$z " : "\\$9ca[INFO]\\$z ");
-                UI::Text(badge + HudFeedbackLabel(g_flashHeadline));
-                UI::TextDisabled(g_flashDetail);
+                string badge = g_flashVerdict == "passed" ? "\\$2e7Passed\\$z"
+                    : (g_flashVerdict == "missed" ? "\\$f46Missed\\$z" : "\\$fffFeedback\\$z");
+                UI::Text(badge);
+                UI::TextWrapped(HudFeedbackLabel(g_flashHeadline));
+            } else if (activeCue !is null) {
+                UI::Text("\\$fff" + HudSegmentLabel(activeCue.segmentId) + "\\$z");
+                UI::TextWrapped(activeCue.shortDrill.Replace(activeCue.segmentId, HudSegmentLabel(activeCue.segmentId)));
+            } else {
+                UI::Text("\\$fffCoaching\\$z");
+                UI::Text(g_hudMode == 1 ? "Ready for your next lap" : (g_brief is null ? "Finish the lap to save" : "Follow your reference line"));
+                UI::TextDisabled(g_brief is null ? "Set a reference in lap review" : "Waiting for the next coaching cue");
             }
+        UI::EndTable();
         }
     }
     UI::End();
     UI::PopStyleVar(2);
-    UI::PopStyleColor(2);
+    UI::PopStyleColor(4);
 }
