@@ -43,6 +43,7 @@ CLI --data-dir (explicit arg)  >  VEKTOR_HOME (env var, tilde-expanded)  >  ~/.v
 | Variable | Default / Effect | Source |
 | :--- | :--- | :--- |
 | **`VEKTOR_HOME`** | Unset (`~/.vektor` fallback) | [`store.py`](../../src/vektor/storage/store.py) |
+| **`VEKTOR_CAPTURE_DIR`** | Unset (Openplanet `PluginStorage/vektor/runs` fallback). Overrides the DataSender recorder and automatic watcher root. An explicit `overlay live --capture-dir` takes precedence for that recorder. | [`watcher/db.py`](../../src/vektor/watcher/db.py) |
 | **`OPENBLAS_NUM_THREADS`** | Defaults to `"1"` via `os.environ.setdefault(...)` if unset | [`__init__.py`](../../src/vektor/__init__.py) |
 
 The BLAS default limits the number of worker threads used by NumPy and SciPy.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sqlite3
 import time
 from collections.abc import Iterable, Iterator, Sequence
@@ -43,7 +44,10 @@ def source_id_for_path(root_path: Path | str) -> str:
 
 
 def default_openplanet_runs_dir() -> Path:
-    """Default local Openplanet capture output folder documented in README / main.as."""
+    """Resolve the shared DataSender capture / watcher root, with an optional override."""
+    override = os.environ.get("VEKTOR_CAPTURE_DIR", "").strip()
+    if override:
+        return normalize_path(override)
     return Path.home() / "OpenplanetNext" / "PluginStorage" / "vektor" / "runs"
 
 
