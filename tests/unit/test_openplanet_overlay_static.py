@@ -78,3 +78,11 @@ def test_overlay_as_enforces_no_per_frame_http_and_m1_thresholds() -> None:
     assert "2500" in text
     assert "liveSupported" in text
     assert 'IO::FromStorageFolder("briefs")' in text
+
+
+def test_native_lap_clock_rejects_invalid_start_instead_of_timing_process_uptime() -> None:
+    text = MAIN_AS.read_text(encoding="utf-8")
+    clock = text.split("int CurrentRaceTimeMs(", 1)[1].split("void CloseActiveRun", 1)[0]
+    assert "vis.RaceStartTime == uint(-1)" in clock
+    assert "vis.RaceStartTime == 0" in clock
+    assert "Time::Now - g_runWallStartMs" not in clock

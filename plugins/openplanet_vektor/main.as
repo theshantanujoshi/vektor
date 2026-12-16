@@ -81,11 +81,13 @@ bool IsRunFinished(CTrackMania@ app) {
 }
 
 int CurrentRaceTimeMs(CTrackMania@ app, CSceneVehicleVisState@ vis) {
+    // UINT_MAX is used while spawning, before the game releases the car.
+    if (vis is null || vis.RaceStartTime == 0 || vis.RaceStartTime == uint(-1)) return -1;
     if (app !is null && app.Network !is null && app.Network.PlaygroundClientScriptAPI !is null) {
         int gameTime = int(app.Network.PlaygroundClientScriptAPI.GameTime);
         return gameTime - int(vis.RaceStartTime);
     }
-    return int(Time::Now - g_runWallStartMs);
+    return -1;
 }
 
 void CloseActiveRun() {

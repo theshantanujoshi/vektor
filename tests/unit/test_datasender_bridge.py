@@ -325,11 +325,20 @@ def test_datasender_discards_incomplete_restarts_and_reloads_on_wal_change(
     )
 
     # Incomplete attempt restarted mid-lap (finished=False) must NOT save a fake .jsonl.
+    session.handle_message(
+        {
+            "type": "snapshot",
+            "source": "race_data",
+            "t": 1000,
+            "data": {"available": True, "map": "tm_synth_circuit_01", "gameTime": 500},
+        }
+    )
     for i in range(4):
         obs = base.observations[i]
         session.handle_message(
             _synthetic_vstate_msg(obs, t_wall_ms=1000 + i * 20, race_start_time=500, finished=False)
         )
+    assert session.latest_snapshot.recording_samples == 4
     # Player hits Restart mid-lap -> new raceStartTime cleanly discards old .jsonl.part.
     session.handle_message(
         _synthetic_vstate_msg(

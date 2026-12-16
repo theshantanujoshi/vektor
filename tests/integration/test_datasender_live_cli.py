@@ -50,7 +50,8 @@ def test_overlay_live_cli_connects_configures_and_records_jsonl(tmp_path: Path) 
                 {
                     "type": "snapshot",
                     "source": "race_data",
-                    "data": {"available": True, "map": "MOCK_UID_DS"},
+                    "t": 10000,
+                    "data": {"available": True, "map": "MOCK_UID_DS", "gameTime": 500},
                 },
                 {
                     "type": "snapshot",

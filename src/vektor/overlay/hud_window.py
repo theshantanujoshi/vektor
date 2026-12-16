@@ -97,7 +97,8 @@ def format_hud_state(snap: LiveHudSnapshot) -> HudDisplayLines:
         comparison_label = "Reference line"
     elif snap.brief_status == "no_reference":
         comparison_label = "Record a reference to compare pace"
-    if fr is not None and fr.mode == "prestart":
+    if (fr is not None and fr.mode == "prestart") or (snap.t_ms is not None and snap.t_ms < 0):
+        mode_tag = "PRESTART"
         primary_label = "Ready for your next lap"
         primary_value = "Ready"
         coaching_message = "Ready for your next lap"

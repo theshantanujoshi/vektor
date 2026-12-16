@@ -68,7 +68,8 @@ def test_consecutive_tracks_with_same_timer_have_separate_named_captures(tmp_pat
             {
                 "type": "snapshot",
                 "source": "player_cp_info",
-                "data": {"available": True, "map": uid},
+                "t": 1000,
+                "data": {"available": True, "map": uid, "gameTime": 100},
             }
         )
         for i in range(4):
