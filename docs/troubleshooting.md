@@ -4,6 +4,8 @@
 
 Check the game clock first. Start a timed Solo run and drive through the finish. Idle telemetry shows the connection is working. A successful capture produces a final `ds_*.jsonl` file in a subfolder for the map. The bridge may leave an interrupted write as `.jsonl.part`, and it discards short or aborted runs under normal MLFeed operation. [Data Sender bridge](../src/vektor/overlay/datasender.py)
 
+The HUD shows **Ready** until a valid lap start and fresh race timing are available. MLFeed's `gameTime` and the engine's `raceStartTime` establish elapsed time; vehicle visibility and process uptime do not. If it stays ready after the countdown, check that **MLHook** and **MLFeed: Race Data** are enabled and Data Sender publishes the race sources. `--map-uid` supplies identity only, not a lap clock. The Windows HUD hides when Trackmania loses foreground focus and returns when you switch back; capture continues while the game sends telemetry.
+
 - **The map is empty.** Enable **MLHook** and **MLFeed: Race Data** in Openplanet. Use `--map-uid <uid>` if you need to provide the map identifier explicitly.
 - **The JSONL exists but the lap is missing.** Open **Capture watcher** and check that the parent directory is registered and enabled, the watcher has settled the file, and the receipt shows `ingested`. For a custom `--capture-dir`, register that directory or import the file manually.
 - **The lap appears but no personal best is listed.** **Practice** shows saved runs and their eligibility. Only completed, valid, active player runs count. A respawn or inferred wall impact can invalidate a Trackmania finish. [Openplanet setup](openplanet_setup.md) · [Practice lifecycle](technical/practice-lifecycle.md)

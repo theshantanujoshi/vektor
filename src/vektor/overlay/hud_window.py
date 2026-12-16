@@ -6,6 +6,7 @@ import ctypes
 import re
 import sys
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from vektor.adapters.trackmania.map_names import map_display_name
@@ -192,6 +193,23 @@ def _build_win32_apis():  # pragma: no cover - Windows-only ctypes bindings
 
     kernel32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
     kernel32.GetModuleHandleW.restype = wintypes.HMODULE
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.QueryFullProcessImageNameW.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        wintypes.LPWSTR,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
+    user32.GetForegroundWindow.argtypes = []
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+    user32.SetTimer.argtypes = [wintypes.HWND, ctypes.c_size_t, wintypes.UINT, ctypes.c_void_p]
+    user32.SetTimer.restype = ctypes.c_size_t
+    user32.KillTimer.argtypes = [wintypes.HWND, ctypes.c_size_t]
 
     gdi32.CreateSolidBrush.argtypes = [wintypes.COLORREF]
     gdi32.CreateSolidBrush.restype = wintypes.HBRUSH
@@ -337,6 +355,28 @@ def _build_win32_apis():  # pragma: no cover - Windows-only ctypes bindings
     return user32, gdi32, kernel32
 
 
+def _trackmania_is_foreground(user32, kernel32) -> bool:
+    """Match the foreground executable, never a browser title containing Trackmania."""
+    from ctypes import wintypes
+
+    hwnd = user32.GetForegroundWindow()
+    if not hwnd:
+        return False
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    process = kernel32.OpenProcess(0x1000, False, pid.value)  # QUERY_LIMITED_INFORMATION
+    if not process:
+        return False
+    try:
+        name = ctypes.create_unicode_buffer(32768)
+        size = wintypes.DWORD(len(name))
+        if not kernel32.QueryFullProcessImageNameW(process, 0, name, ctypes.byref(size)):
+            return False
+        return name.value.rsplit("\\", 1)[-1].casefold() == "trackmania.exe"
+    finally:
+        kernel32.CloseHandle(process)
+
+
 class Win32OverlayHud:
     """Click-through topmost transparent GDI HUD rendered natively via Windows user32/gdi32."""
 
@@ -350,12 +390,14 @@ class Win32OverlayHud:
         width: int = 1000,
         height: int = 104,
         alpha: int = 248,
+        foreground_check: Callable[[], bool] | None = None,
     ) -> None:
         self.x = x
         self.y = y
         self.width = width
         self.height = height
         self.alpha = max(80, min(255, alpha))
+        self._foreground_check = foreground_check
         self._lock = threading.Lock()
         self._lines = HudDisplayLines(
             visible=False,
@@ -670,27 +712,46 @@ class Win32OverlayHud:
             user32.EndPaint(hwnd, ctypes.byref(ps))
 
         hwnd_topmost = ctypes.c_void_p(-1)
+        shown = False
+
+        def refresh_visibility(hwnd: int, *, repaint: bool = False) -> None:
+            nonlocal shown
+            with self._lock:
+                requested = self._lines.visible
+            focused = (
+                self._foreground_check()
+                if self._foreground_check is not None
+                else _trackmania_is_foreground(user32, kernel32)
+            )
+            visible = requested and focused
+            if visible and not shown:
+                user32.SetWindowPos(
+                    hwnd,
+                    hwnd_topmost,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0x0002 | 0x0001 | 0x0010 | 0x0040,
+                )
+            elif shown and not visible:
+                user32.ShowWindow(hwnd, 0)
+            if visible and (repaint or not shown):
+                user32.InvalidateRect(hwnd, None, True)
+            shown = visible
 
         def wnd_proc(hwnd: int, msg: int, wparam: int, lparam: int) -> int:
             if msg == self._WM_APP_REFRESH:
-                if wparam:
-                    user32.SetWindowPos(
-                        hwnd,
-                        hwnd_topmost,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0x0002 | 0x0001 | 0x0010 | 0x0040,
-                    )
-                    user32.InvalidateRect(hwnd, None, True)
-                else:
-                    user32.ShowWindow(hwnd, 0)  # SW_HIDE
+                refresh_visibility(hwnd, repaint=True)
+                return 0
+            if msg == 0x0113:  # WM_TIMER; Alt-Tab also works when telemetry is quiet.
+                refresh_visibility(hwnd)
                 return 0
             if msg == 0x000F:  # WM_PAINT
                 paint_hud(hwnd)
                 return 0
             if msg == 0x0010:  # WM_CLOSE
+                user32.KillTimer(hwnd, 1)
                 user32.DestroyWindow(hwnd)
                 return 0
             if msg == 0x0002:  # WM_DESTROY
@@ -744,6 +805,10 @@ class Win32OverlayHud:
                 raise RuntimeError(f"CreateWindowExW failed: {ctypes.get_last_error()}")
             user32.SetLayeredWindowAttributes(hwnd, 0, self.alpha, 0x00000002)  # LWA_ALPHA
             self._hwnd = hwnd
+            if not user32.SetTimer(hwnd, 1, 100, None):
+                user32.DestroyWindow(hwnd)
+                self._hwnd = None
+                raise RuntimeError("HUD foreground visibility timer could not start")
         except Exception as exc:
             self._error = exc
             self._ready.set()
