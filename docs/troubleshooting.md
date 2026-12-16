@@ -26,9 +26,15 @@ Check the game clock first. Start a timed Solo run and drive through the finish.
 
 The native Openplanet HUD can load a previously fetched brief from its map cache when the server is unavailable. If port 8420 is busy, launch `uv run vektor ui --port 8430` and set the native plugin's **Backend API URL** to `http://127.0.0.1:8430`. The Python Data Sender bridge reads the local library directly. [Openplanet setup](openplanet_setup.md)
 
+## Different tracks look identical
+
+Data Sender supplies a track UID without its display name. Vektor looks up names in the headers of local Trackmania replay, map and cache files, including a redirected Windows Documents folder. It reads at most 64 KiB from each candidate file and skips cloud placeholders. Existing UID-only recordings receive these names in the workstation without rewriting their source data. The lap library shows the track beside each recording. A track whose name cannot be recovered shows an **Unnamed track** label with a stable identification code. Captures and comparison groups continue to use the recorded UID. [Capture setup](openplanet_setup.md)
+
 ## The local coach is unavailable
 
 Run `uv run vektor narrate check` to inspect endpoint reachability and model selection. Verify that the model server is running, that the configured model ID matches an installed model, and that the base URL includes the compatible API prefix such as `/v1`. The default allows loopback hosts. A remote endpoint requires opt-in. For `RUN_NOT_ANALYZED`, analyze the lap first. A `fallback` result supplies a deterministic explanation when the model response cannot be grounded. [Narrator configuration](operations/configuration-and-data-layout.md)
+
+`ENDPOINT_OFFLINE` with Windows error 10061 means the configured server refused the connection. For a local Ollama installation, start `ollama serve`, check `ollama list`, then use **Retry** on the failed explanation. For a recording session with limited video memory, the server can be started with `CUDA_VISIBLE_DEVICES=-1` in its environment to run on CPU. Cold CPU generation can take tens of seconds. Generated and deterministic Coach explanations both use readable segment labels in the workstation.
 
 ## Trackmania crashes during capture
 

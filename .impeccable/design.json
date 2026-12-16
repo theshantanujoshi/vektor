@@ -1,0 +1,129 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-13T05:47:15.5383132Z",
+  "title": "Design System: Vektor",
+  "extensions": {
+    "shadows": [
+      {
+        "name": "card",
+        "value": "none",
+        "purpose": "Flat review surfaces."
+      },
+      {
+        "name": "popover",
+        "value": "0 12px 32px rgba(16, 24, 40, 0.12), 0 2px 8px rgba(16, 24, 40, 0.06)",
+        "purpose": "Floating web content."
+      },
+      {
+        "name": "active-tab",
+        "value": "0 1px 2px rgba(16, 24, 40, 0.06)",
+        "purpose": "Selected web tab."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out",
+        "value": "cubic-bezier(0.23, 1, 0.32, 1)",
+        "purpose": "Existing control-state easing."
+      },
+      {
+        "name": "duration-fast",
+        "value": "120ms",
+        "purpose": "Existing control transitions; reduced-motion rules shorten them."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "compact-review",
+        "value": "639px"
+      }
+    ],
+    "hudPhoto": {
+      "source": "alp-ancel-WKQt_X-SKFI-unsplash.jpg",
+      "asset": "src/vektor/overlay/assets/hud-background.png",
+      "crop": "1000x104 centre cover",
+      "scrimOpacity": 0.72,
+      "foreground": "#f5f5f2",
+      "loading": "One cached Win32 bitmap or one native texture; no per-frame decode."
+    }
+  },
+  "components": [
+    {
+      "name": "Primary button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Cobalt web action.",
+      "html": "<button class=\"ds-primary\">Ingest telemetry</button>",
+      "css": ".ds-primary{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:0 14px;border:1px solid var(--accent,#204bc6);border-radius:var(--radius-control,8px);background:var(--accent,#204bc6);color:#fff;font:500 12px/1 var(--font-sans,sans-serif);transition:background-color 120ms cubic-bezier(.23,1,.32,1)}.ds-primary:hover{background:var(--accent-hover,#173eae);border-color:var(--accent-hover,#173eae)}.ds-primary:focus-visible{outline:2px solid var(--accent,#204bc6);outline-offset:2px}.ds-primary:active{transform:translateY(.5px)}@media(prefers-reduced-motion:reduce){.ds-primary{transition-duration:.01ms}.ds-primary:active{transform:none}}"
+    },
+    {
+      "name": "Reference action",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Secondary action with an active reference tint; runtime saving and feedback belong to the application.",
+      "html": "<button class=\"ds-reference\" aria-pressed=\"true\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" aria-hidden=\"true\"><path d=\"M4 22V3m0 0c4-4 12 4 16 0v12c-4 4-12-4-16 0\"/></svg>Remove reference</button>",
+      "css": ".ds-reference{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:0 12px;border:1px solid var(--border-strong,#d0d5dd);border-radius:var(--radius-control,8px);background:var(--bg-surface,#fff);color:var(--text-primary,#0f172a);font:500 12px/1 var(--font-sans,sans-serif);transition:background-color 120ms cubic-bezier(.23,1,.32,1)}.ds-reference[aria-pressed=true]{background:var(--accent-tint,#eaf0ff);color:var(--accent,#204bc6);border-color:var(--accent-border,#ccd4fb)}.ds-reference:hover{background:var(--bg-subtle,#f2f4f7);border-color:#b8c0cc}.ds-reference:focus-visible{outline:2px solid var(--accent,#204bc6);outline-offset:2px}.ds-reference:active{transform:translateY(.5px)}@media(prefers-reduced-motion:reduce){.ds-reference{transition-duration:.01ms}.ds-reference:active{transform:none}}"
+    },
+    {
+      "name": "Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Compact bordered web field.",
+      "html": "<input class=\"ds-input\" aria-label=\"Player ID\" value=\"local_player\" />",
+      "css": ".ds-input{width:100%;min-height:34px;padding:0 10px;border:1px solid var(--border-strong,#d0d5dd);border-radius:var(--radius-control,8px);background:var(--bg-surface,#fff);color:var(--text-primary,#0f172a);font:12px var(--font-sans,sans-serif);transition:border-color 120ms cubic-bezier(.23,1,.32,1),box-shadow 120ms cubic-bezier(.23,1,.32,1)}.ds-input:hover{border-color:#b8c0cc}.ds-input:focus{border-color:var(--accent,#204bc6);box-shadow:0 0 0 3px var(--accent-tint,#eaf0ff);outline:none}.ds-input:focus-visible{outline:2px solid var(--accent,#204bc6);outline-offset:2px}@media(prefers-reduced-motion:reduce){.ds-input{transition-duration:.01ms}}"
+    },
+    {
+      "name": "Review card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Flat white bordered container; padding belongs to the surrounding composition.",
+      "html": "<section class=\"ds-card\">Track map</section>",
+      "css": ".ds-card{background:var(--bg-surface,#fff);border:1px solid var(--border-subtle,#e4e7ec);border-radius:var(--radius-card,6px);box-shadow:none;color:var(--text-primary,#0f172a);font-family:var(--font-sans,sans-serif)}"
+    },
+    {
+      "name": "Neutral chip",
+      "kind": "chip",
+      "description": "Compact descriptive status, not an interactive control.",
+      "html": "<span class=\"ds-chip\">Standard</span>",
+      "css": ".ds-chip{display:inline-flex;align-items:center;gap:4px;min-height:20px;padding:0 6px;border:1px solid var(--border-subtle,#e4e7ec);border-radius:var(--radius-chip,6px);background:var(--bg-subtle,#f2f4f7);color:var(--text-secondary,#475467);font:600 10px/1 var(--font-sans,sans-serif);letter-spacing:.02em;white-space:nowrap}"
+    },
+    {
+      "name": "Tab group",
+      "kind": "nav",
+      "description": "Existing compact grouped navigation treatment.",
+      "html": "<nav class=\"ds-tabs\" aria-label=\"View\"><button class=\"ds-tab\" aria-pressed=\"true\">Delta</button><button class=\"ds-tab\" aria-pressed=\"false\">Speed</button></nav>",
+      "css": ".ds-tabs{display:inline-flex;gap:1px;padding:2px;border:1px solid var(--border-subtle,#e4e7ec);border-radius:var(--radius-control,8px);background:var(--bg-subtle,#f2f4f7)}.ds-tab{display:inline-flex;align-items:center;justify-content:center;min-height:26px;padding:0 10px;border:0;border-radius:6px;background:transparent;color:var(--text-secondary,#475467);font:500 11px var(--font-sans,sans-serif);transition:background-color 120ms cubic-bezier(.23,1,.32,1),color 120ms cubic-bezier(.23,1,.32,1)}.ds-tab:hover{color:var(--text-primary,#0f172a)}.ds-tab[aria-pressed=true]{background:var(--bg-surface,#fff);color:var(--text-primary,#0f172a);font-weight:600;box-shadow:0 1px 2px rgba(16,24,40,.06)}.ds-tab:focus-visible{outline:2px solid var(--accent,#204bc6);outline-offset:2px}@media(prefers-reduced-motion:reduce){.ds-tab{transition-duration:.01ms}}"
+    }
+  ],
+  "narrative": {
+    "overview": "Vektor's established world is a light cobalt lap-review workspace paired with a dark driving instrument strip. This record describes the existing implementation and its narrow HUD/reference-control extension; it does not introduce a new identity. There is no approved visual comp for this addition: built code and captured output are the visual evidence.",
+    "keyCharacteristics": [
+      "Measurements lead; explanatory labels remain quieter.",
+      "Cobalt connects actions and instrumentation across distinct light and dark scenes.",
+      "Stable reading order and explicit state text reduce ambiguity."
+    ],
+    "rules": [
+      {
+        "name": "The Signed Pace Rule",
+        "body": "Negative delta means time gained. The HUD pairs gain/loss color with a signed value and an ahead/behind label; color alone does not communicate the result.",
+        "section": "colors"
+      },
+      {
+        "name": "The Measurement First Rule",
+        "body": "Pace/lap time and speed remain visibly larger than their labels. Preserve units and signs.",
+        "section": "typography"
+      }
+    ],
+    "dos": [
+      "Do preserve the five-zone HUD reading order and dominant pace/speed figures.",
+      "Do retain the centred zero tick, moving marker and signed line measurement.",
+      "Do keep reference-action status visible and attached to its control when the header wraps.",
+      "Do preserve distinct light review and dark driving scenes with the existing cobalt family."
+    ],
+    "donts": [
+      "Don't use a filled progress bar to represent signed lateral position.",
+      "Don't imply a reference comparison when no usable reference exists.",
+      "Don't treat desktop screenshots as evidence that the native Openplanet HUD has compiled or rendered."
+    ]
+  }
+}
