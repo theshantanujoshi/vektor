@@ -12,6 +12,7 @@ Start with the sample laps to see the workflow from capture through verification
 | Import laps, manage sessions, stage follow-ups or run the watcher from a terminal | [CLI reference](operations/cli-reference.md) |
 | Choose a data directory or configure the optional narrator | [Configuration and local files](operations/configuration-and-data-layout.md) |
 | Exclude a run, back up a library or recover an interrupted deletion | [Deletion, backup and recovery](operations/deletion-backup-and-recovery.md) |
+| Upgrade a library to exact-case map identifiers | [Comparability key migration](operations/comparability-migration.md) |
 | Investigate a missing capture, unavailable narrator or blocked operation | [Troubleshooting](troubleshooting.md) · [Operational limits](operations/limitations-and-failure-modes.md) |
 
 ## Implementation reference

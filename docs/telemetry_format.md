@@ -10,7 +10,7 @@ Capture files default to this location.
 %USERPROFILE%\OpenplanetNext\PluginStorage\vektor\runs\<map_uid>\<run_id>.jsonl
 ```
 
-- Native Openplanet plugin ([`main.as`](../plugins/openplanet_vektor/main.as)) writes `op_<map_uid>_...jsonl` captures.
+- Native Openplanet plugin ([`main.as`](../plugins/openplanet_vektor/main.as)) records privately to `.jsonl.part` and publishes `op_<map_uid>_...jsonl` after closing the result footer.
 - Starter-Access `Data Sender` bridge (`vektor overlay live`) writes via `.jsonl.part` -> atomic rename to `ds_<map_uid>_<epoch>_<ms>.jsonl` (in `%USERPROFILE%\OpenplanetNext\PluginStorage\vektor\runs\<map_uid>\` by default, or under `--capture-dir`).
 
 ### Line 1: Metadata Header
@@ -52,6 +52,29 @@ Each observation line carries a nonnegative race time in milliseconds. The nativ
 | `ground_contact` | `bool` | `true` when any wheel reports valid surface contact |
 
 End each record with a newline and include at least two observations. The watcher can retry an incomplete trailing line while a file is settling. A syntactically valid capture with fewer than two samples can receive an `ignored` receipt. [Readiness checks](../src/vektor/watcher/readiness.py)
+
+### Result footer and finish evidence
+
+Captures close with a metadata record after their observation lines:
+
+```json
+{"type":"metadata","completed":true,"finish_time_ms":23647}
+```
+
+`finish_time_ms` is the game's official elapsed finish time, not the final received
+sample or a wall clock. It is accepted only with explicit `completed: true` and a
+finite integer in `[0, 2147483647)`. Openplanet's optional MLFeed Race Data dependency
+supplies this evidence; an unavailable result is not invented. Native captures without
+a matching MLFeed result, including unsupported ghost results, close incomplete.
+Enable MLFeed Race Data for the native plugin, or record through the Data Sender
+bridge. The Data Sender
+bridge waits briefly for checkpoint results that arrive after the vehicle finish flag.
+
+An abandoned recording closes with `completed: false`. Older imports without explicit
+completion evidence remain incomplete and ineligible for finished-lap comparisons.
+The observation timestamps retain their nonnegative race-clock origin. If an official
+finish is absent, the stored sample span is diagnostic elapsed telemetry, not an
+assertion of the game's finish time.
 
 ---
 
