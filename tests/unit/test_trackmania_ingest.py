@@ -91,6 +91,8 @@ def _write_openplanet_jsonl(
         "is_spectated_ghost": not overbrake,
     }
     frames = _simulate_openplanet_frames(overbrake=overbrake)
+    # This synthetic driver reaches its modeled finish at the final frame.
+    meta.update(completed=True, finish_time_ms=frames[-1]["t_ms"])
     lines = [json.dumps(meta), *(json.dumps(f) for f in frames)]
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return len(frames)
@@ -296,6 +298,8 @@ def test_ingest_pipeline_analyzes_openplanet_against_tmdojo_reference(tmp_path: 
                 "run_id": "ref_tmd_01",
                 "map_uid": "UID_PIPE_01",
                 "ruleset": "standard_no_tas",
+                "completed": True,
+                "finish_time_ms": ref_frames[-1]["t_ms"],
                 "samples": tmdojo_samples,
             }
         ),

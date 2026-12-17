@@ -274,6 +274,7 @@ def _records_to_observations(
     run_id: str,
     adapter_id: str,
     data_source: DataSource,
+    metadata: Mapping[str, Any] | None = None,
 ) -> list[RawObservation]:
     if len(records) < 2:
         raise ValueError("Telemetry file must contain at least 2 observation samples")
@@ -281,11 +282,12 @@ def _records_to_observations(
     raw_times = [_extract_raw_time_ms(row, i) for i, row in enumerate(records)]
     # Drop countdown pre-start frames (< 0 ms) when post-start frames exist.
     non_neg_indices = [i for i, t in enumerate(raw_times) if t >= 0]
-    if len(non_neg_indices) >= 2 and len(non_neg_indices) < len(raw_times):
+    if len(non_neg_indices) < 2:
+        raise ValueError("Telemetry must contain at least 2 nonnegative race-clock samples")
+    if len(non_neg_indices) < len(raw_times):
         records = [records[i] for i in non_neg_indices]
         raw_times = [raw_times[i] for i in non_neg_indices]
 
-    t0 = raw_times[0]
     prov = Provenance(
         source=data_source,
         adapter_id=adapter_id,
@@ -323,7 +325,9 @@ def _records_to_observations(
         rpm = max(0.0, _to_float(row.get("rpm", row.get("engineRpm", 0.0))))
         respawn = _to_bool(row.get("respawn", False))
 
-        t_ms = max(prev_t_ms, raw_t - t0)
+        # These formats carry lap-relative game time. A mid-lap attachment is
+        # not lap time zero; retain its real offset from GO.
+        t_ms = max(prev_t_ms, raw_t)
         prev_t_ms = t_ms
 
         extras: dict[str, float | int | str | bool] = {
@@ -352,6 +356,28 @@ def _records_to_observations(
                 provenance=prov,
             )
         )
+    # Finish evidence is independent of sampling: do not append a synthetic
+    # position at the official finish or substitute a post-finish frame clock.
+    # Metadata (including a closing footer) is authoritative over legacy rows.
+    evidence = dict(records[-1])
+    if isinstance(evidence.get("extras"), Mapping):
+        evidence.update(evidence["extras"])
+    evidence.update(metadata or {})
+    final_extras = observations[-1].extras
+    if "completed" in evidence:
+        final_extras["completed"] = _to_bool(evidence["completed"])
+    if "finish_time_ms" in evidence and final_extras.get("completed") is True:
+        value = evidence["finish_time_ms"]
+        try:
+            finish_ms = int(value)
+            if (
+                not isinstance(value, bool)
+                and float(value) == finish_ms
+                and 0 <= finish_ms < 2147483647
+            ):
+                final_extras["finish_time_ms"] = finish_ms
+        except (TypeError, ValueError, OverflowError):
+            pass
     return observations
 
 
@@ -396,6 +422,7 @@ def load_openplanet_jsonl(
         run_id=run_id,
         adapter_id="trackmania_2020_openplanet",
         data_source=source,
+        metadata=meta,
     )
     return ctx, observations
 
@@ -461,6 +488,7 @@ def load_tmdojo_telemetry(
         run_id=run_id,
         adapter_id="trackmania_2020_tmdojo",
         data_source=source,
+        metadata=meta,
     )
     return ctx, observations
 
@@ -504,6 +532,7 @@ def load_telemetry_file(
                 run_id=run_id,
                 adapter_id="trackmania_2020_openplanet",
                 data_source=source,
+                metadata=meta,
             )
             return ctx, obs
         return load_tmdojo_telemetry(

@@ -30,3 +30,6 @@ def test_sample_openplanet_capture_passes_readiness_and_ingest(tmp_path: Path) -
     assert loaded.context.ruleset == "standard_no_tas"
     assert len(loaded.observations) == 12
     assert loaded.observations[0].extras["surface"] == "asphalt"
+    # The example contains only a short section, with no recorded finish.
+    assert loaded.outcome.completed is False
+    assert loaded.outcome.valid_run is False

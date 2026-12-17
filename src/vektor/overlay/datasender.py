@@ -157,6 +157,7 @@ class _ActiveCapture:
     samples_written: int = 0
     last_written_t_ms: int = -1
     max_speed_ms: float = 0.0
+    completed: bool = False
 
 
 class DataSenderSession:
@@ -188,13 +189,12 @@ class DataSenderSession:
         self._game_clock: tuple[int, int, float] | None = None
         self._ml_start_time: int | None = None
         self._ml_race_time_ms: int | None = None
+        self._ml_finish_time_ms: int | None = None
         self._ml_is_finished = False
         self._ml_is_ghost = False
         self._ml_updated_at: float = -1e9
 
         self._last_race_start_time: int | None = None
-        self._run_wall_origin_ms: int | None = None
-        self._last_sim_t_ms: int | None = None
         self._active_finished_sent = False
         self._finish_cooldown_at: float | None = None
         self._post_finish_refreshed = False
@@ -377,7 +377,10 @@ class DataSenderSession:
         ground_contact: bool,
     ) -> None:
         cap = self._active_capture
-        if cap is None or race_time_ms < 0 or race_time_ms <= cap.last_written_t_ms:
+        if (
+            cap is None or cap.completed or race_time_ms < 0
+            or race_time_ms <= cap.last_written_t_ms
+        ):
             return
         cap.last_written_t_ms = race_time_ms
         row = {
@@ -417,12 +420,20 @@ class DataSenderSession:
         )
         logger.error("Capture storage failed; partial file retained: %s", exc)
 
-    def _close_capture(self, *, completed: bool = False) -> None:
+    def _close_capture(
+        self, *, completed: bool | None = None, finish_time_ms: int | None = None
+    ) -> None:
         cap = self._active_capture
         if cap is None:
             return
+        if completed is None:
+            completed = cap.completed
         self._active_capture = None
         try:
+            footer: dict[str, Any] = {"type": "metadata", "completed": completed}
+            if completed and finish_time_ms is not None:
+                footer["finish_time_ms"] = finish_time_ms
+            cap.handle.write(json.dumps(footer, separators=(",", ":")) + "\n")
             cap.handle.flush()
         except OSError as exc:
             self._capture_fault(exc)
@@ -462,12 +473,11 @@ class DataSenderSession:
             self._game_clock = None
             self._ml_start_time = None
             self._ml_race_time_ms = None
+            self._ml_finish_time_ms = None
             self._ml_is_finished = False
             self._ml_is_ghost = False
             self._ml_updated_at = -1e9
             self._last_race_start_time = None
-            self._run_wall_origin_ms = None
-            self._last_sim_t_ms = None
             self._active_finished_sent = False
             self._finish_cooldown_at = None
             self._post_finish_refreshed = False
@@ -485,6 +495,7 @@ class DataSenderSession:
         self._update_map(data)
         lp = data.get("localPlayer")
         if isinstance(lp, dict):
+            self._update_finish_evidence(lp)
             if lp.get("currentRaceTime") is not None:
                 self._ml_updated_at = self._clock()
                 self._ml_start_time = (
@@ -509,6 +520,7 @@ class DataSenderSession:
                     local_p = p
                     break
         if isinstance(local_p, dict):
+            self._update_finish_evidence(local_p)
             if local_p.get("currentRaceTime") is not None:
                 self._ml_updated_at = self._clock()
                 self._ml_start_time = (
@@ -518,6 +530,24 @@ class DataSenderSession:
             if local_p.get("isFinished") is not None:
                 self._ml_is_finished = bool(local_p["isFinished"])
             self._ml_is_ghost = bool(local_p.get("requestsSpectate", False))
+
+    def _update_finish_evidence(self, player: dict[str, Any]) -> None:
+        # FinishTime is the official MLFeed result, unlike CurrentRaceTime,
+        # which can keep advancing after finish. Never borrow a previous PB or
+        # infer a result from the latest sampled position/checkpoint.
+        if player.get("startTime") is not None and int(player["startTime"]) != self._ml_start_time:
+            self._ml_finish_time_ms = None
+        if player.get("isFinished") is False:
+            self._ml_finish_time_ms = None
+        if player.get("isFinished") is True:
+            value = player.get("finishTime")
+            if (
+                isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and 0 <= value < 2147483647
+                and value == int(value)
+            ):
+                self._ml_finish_time_ms = int(value)
 
     def _compute_race_time_ms(
         self,
@@ -536,8 +566,8 @@ class DataSenderSession:
         if race_start_time is not None and race_start_time != self._last_race_start_time:
             new_run = True
             self._last_race_start_time = race_start_time
-            self._run_wall_origin_ms = None
-            self._last_sim_t_ms = None
+            if self._ml_start_time != race_start_time:
+                self._ml_finish_time_ms = None
             self._active_finished_sent = False
             self._ml_is_finished = False
             self._finish_cooldown_at = None
@@ -546,8 +576,6 @@ class DataSenderSession:
         # Engine start markers 0 and UINT_MAX mean the car has not been released.
         # A CP snapshot from the previous attempt can arrive after this marker.
         if race_start_time in (0, -1, 4294967295):
-            self._run_wall_origin_ms = None
-            self._last_sim_t_ms = -1
             return -1, new_run
 
         if self._game_clock is not None and race_start_time is not None:
@@ -555,7 +583,6 @@ class DataSenderSession:
             offset = wall_t_ms - sample_wall_ms
             if now - sampled_at <= 1.5 and abs(offset) <= 1500:
                 race_t = game_ms + offset - race_start_time
-                self._last_sim_t_ms = race_t
                 return race_t, new_run
 
         # Older feeds can carry a player clock without gameTime. It must belong
@@ -563,17 +590,11 @@ class DataSenderSession:
         matching_start = self._ml_start_time is None or self._ml_start_time == race_start_time
         if has_recent_ml and matching_start and self._ml_race_time_ms is not None:
             if self._ml_race_time_ms < 0:
-                self._run_wall_origin_ms = None
                 self._ml_is_finished = False
-                self._last_sim_t_ms = self._ml_race_time_ms
                 return self._ml_race_time_ms, True
-            self._run_wall_origin_ms = wall_t_ms - self._ml_race_time_ms
-            self._last_sim_t_ms = self._ml_race_time_ms
             return self._ml_race_time_ms, new_run
 
         # Vehicle visibility and process uptime are not proof that a lap began.
-        self._run_wall_origin_ms = None
-        self._last_sim_t_ms = -1
         return -1, new_run
 
     def _handle_vehicle_state(self, data: dict[str, Any]) -> None:
@@ -593,7 +614,13 @@ class DataSenderSession:
         race_start_time = _extract_engine_race_start_time(data)
         if race_start_time is not None and race_start_time != self._last_race_start_time:
             self._ml_is_finished = False
-        finished = bool(data.get("finished", False) or self._ml_is_finished)
+        matching_ml_finish = (
+            self._ml_is_finished
+            and self._mlfeed_available
+            and self._clock() - self._ml_updated_at <= 1.5
+            and (self._ml_start_time is None or self._ml_start_time == race_start_time)
+        )
+        finished = bool(data.get("finished", False) or matching_ml_finish)
 
         race_t_ms, new_run = self._compute_race_time_ms(
             wall_t_ms=wall_t_ms,
@@ -665,13 +692,26 @@ class DataSenderSession:
             if not self._active_finished_sent:
                 self._active_finished_sent = True
                 self._finish_cooldown_at = self._clock()
-                self._close_capture(completed=True)
+                official_finish = (
+                    self._ml_finish_time_ms
+                    if self._ml_start_time == race_start_time
+                    and self._clock() - self._ml_updated_at <= 1.5
+                    else None
+                )
+                if self._active_capture is not None:
+                    self._active_capture.completed = True
+                # CP snapshots are slower than vehicle snapshots. Keep the
+                # capture private until its official result arrives, or close
+                # with completion alone on disconnect/restart/cooldown.
+                if official_finish is not None:
+                    self._close_capture(completed=True, finish_time_ms=official_finish)
             elif (
                 not self._post_finish_refreshed
                 and self._finish_cooldown_at is not None
                 and self._clock() - self._finish_cooldown_at >= self.config.post_finish_cooldown_s
                 and self._current_map_uid
             ):
+                self._close_capture()
                 self._post_finish_refreshed = True
                 self._refresh_brief(self._current_map_uid)
 
@@ -696,6 +736,14 @@ class DataSenderSession:
                         self._handle_race_data(data)
                     else:
                         self._handle_player_cp_info(data)
+                    if (
+                        self._active_capture is not None
+                        and self._active_capture.completed
+                        and self._ml_finish_time_ms is not None
+                        and self._ml_start_time == self._last_race_start_time
+                        and self._ml_is_finished
+                    ):
+                        self._close_capture(completed=True, finish_time_ms=self._ml_finish_time_ms)
                     if data.get("available") and data.get("gameTime") is not None:
                         stamp = data.get("t", msg.get("t"))
                         if stamp is not None:

@@ -177,6 +177,8 @@ def test_datasender_session_streams_into_mirror_writes_jsonl_and_preserves_hypot
                         "isLocalPlayer": True,
                         "currentRaceTime": ob.t_ms,
                         "isFinished": i == last_idx,
+                        "startTime": 2000,
+                        "finishTime": ob.t_ms if i == last_idx else 2147483647,
                         "requestsSpectate": False,
                     },
                 },
@@ -203,6 +205,8 @@ def test_datasender_session_streams_into_mirror_writes_jsonl_and_preserves_hypot
     ingest_store = LocalRunStore(tmp_path / "reingest")
     ingested = ingest_run(ingest_store, saved_path)
     assert ingested.context.map_or_seed == "tm_synth_circuit_01"
+    assert ingested.outcome.completed is True
+    assert ingested.outcome.total_time_ms == comp.observations[-1].t_ms
     assert len(ingested.observations) == len(comp.observations) - 1  # final frame was finished=True
     raw_lines = saved_path.read_text(encoding="utf-8").splitlines()
     assert json.loads(raw_lines[0])["type"] == "metadata"

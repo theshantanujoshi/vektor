@@ -52,7 +52,10 @@ class TrackmaniaAdapter:
         respawns = sum(1 for e in events if e.event_type == "respawn")
         wall_hits = sum(1 for e in events if e.event_type == "wall_impact")
         total_ms = float(observations[-1].t_ms - observations[0].t_ms)
-        completed = bool(observations[-1].extras.get("completed", True))
+        final_evidence = observations[-1].extras
+        completed = final_evidence.get("completed") is True
+        if completed and "finish_time_ms" in final_evidence:
+            total_ms = float(final_evidence["finish_time_ms"])
         return CanonicalRun(
             run_id=run_id,
             player_id=player_id,

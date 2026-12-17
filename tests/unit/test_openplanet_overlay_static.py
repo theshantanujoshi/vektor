@@ -86,3 +86,12 @@ def test_native_lap_clock_rejects_invalid_start_instead_of_timing_process_uptime
     assert "vis.RaceStartTime == uint(-1)" in clock
     assert "vis.RaceStartTime == 0" in clock
     assert "Time::Now - g_runWallStartMs" not in clock
+
+
+def test_native_capture_publishes_only_after_result_footer_is_closed() -> None:
+    text = MAIN_AS.read_text(encoding="utf-8")
+    assert 'g_activePath + ".part"' in text
+    close = text.split("void CloseActiveRun(", 1)[1].split("void StartNewRun", 1)[0]
+    assert close.index("WriteLine(result") < close.index(".Flush()")
+    assert close.index(".Flush()") < close.index(".Close()")
+    assert close.index(".Close()") < close.index("IO::Move(")

@@ -1,6 +1,6 @@
 // vektor 60Hz local telemetry capture for Trackmania (2020).
 // Captures both live player runs and spectated ghosts via VehicleState::ViewingPlayerState()
-// and writes local JSONL files to PluginStorage/vektor/runs/<map_uid>/<run_id>.jsonl.
+// and publishes closed JSONL files from a private .part capture.
 
 [Setting category="Capture" name="Enable 60Hz Capture"]
 bool S_Enabled = true;
@@ -14,7 +14,6 @@ IO::File@ g_activeFile = null;
 string g_activePath = "";
 string g_activeMapUid = "";
 uint g_lastRaceStartTime = 0;
-uint64 g_runWallStartMs = 0;
 float g_sampleAccumMs = 0.0f;
 uint g_samplesWritten = 0;
 bool g_lastGhostFlag = false;
@@ -90,11 +89,31 @@ int CurrentRaceTimeMs(CTrackMania@ app, CSceneVehicleVisState@ vis) {
     return -1;
 }
 
-void CloseActiveRun() {
+int OfficialFinishTimeMs(const string &in mapUid) {
+#if DEPENDENCY_MLFEEDRACEDATA
+    // UI sequences include DNF/end-round/menu transitions. Only the current
+    // attempt's checkpoint result proves a finish; its live clock keeps ticking.
+    // A local player's result must never be attributed to a spectated ghost.
+    if (g_lastGhostFlag || mapUid != g_activeMapUid) return -1;
+    auto rd = MLFeed::GetRaceData_V4();
+    if (rd is null || rd.Map != mapUid || rd.LocalPlayer is null) return -1;
+    auto player = rd.LocalPlayer;
+    if (player.StartTime != g_lastRaceStartTime || !player.IsFinished) return -1;
+    int finishTime = player.FinishTime;
+    if (finishTime >= 0 && finishTime < 2147483647) return finishTime;
+#endif
+    return -1;
+}
+
+void CloseActiveRun(bool completed = false, int finishTimeMs = -1) {
     if (g_activeFile !is null) {
+        string result = "{\"type\":\"metadata\",\"completed\":" + (completed ? "true" : "false");
+        if (completed && finishTimeMs >= 0) result += ",\"finish_time_ms\":" + tostring(finishTimeMs);
+        g_activeFile.WriteLine(result + "}");
         g_activeFile.Flush();
         g_activeFile.Close();
         @g_activeFile = null;
+        IO::Move(g_activePath + ".part", g_activePath);
     }
     g_activePath = "";
     g_samplesWritten = 0;
@@ -118,12 +137,11 @@ void StartNewRun(CTrackMania@ app, CSceneVehicleVisState@ vis) {
     g_activeMapUid = mapUid;
     g_activePath = mapFolder + "/" + runId + ".jsonl";
     g_lastRaceStartTime = vis.RaceStartTime;
-    g_runWallStartMs = Time::Now;
     g_sampleAccumMs = 0.0f;
     g_lastGhostFlag = isGhost;
     g_lastWrittenTimeMs = -1;
 
-    @g_activeFile = IO::File(g_activePath, IO::FileMode::Write);
+    @g_activeFile = IO::File(g_activePath + ".part", IO::FileMode::Write);
     string meta = "{\"type\":\"metadata\""
         + ",\"run_id\":\"" + JsonEscape(runId) + "\""
         + ",\"map_uid\":\"" + JsonEscape(mapUid) + "\""
@@ -184,7 +202,8 @@ void Update(float dt) {
         ? app.RootMap.MapInfo.MapUid
         : "";
     bool inPlayground = (app !is null && app.CurrentPlayground !is null && app.RootMap !is null);
-    bool isFinished = inPlayground ? IsRunFinished(app) : false;
+    int officialFinishMs = inPlayground ? OfficialFinishTimeMs(mapUid) : -1;
+    bool isFinished = inPlayground ? (IsRunFinished(app) || officialFinishMs >= 0) : false;
 
     OverlayUpdateIdleState(mapUid, inPlayground, isFinished);
 
@@ -206,8 +225,18 @@ void Update(float dt) {
         return;
     }
 
-    if (!inPlayground || isFinished) {
+    if (!inPlayground) {
         CloseActiveRun();
+        return;
+    }
+    if (isFinished) {
+        if (officialFinishMs >= 0) CloseActiveRun(true, officialFinishMs);
+        // The MLFeed checkpoint event can follow the finish UI transition.
+        // Retain the handle until it arrives, or close unfinished on a later
+        // restart/map change/destruction. No-dependency captures close now.
+#if !DEPENDENCY_MLFEEDRACEDATA
+        CloseActiveRun();
+#endif
         return;
     }
 
