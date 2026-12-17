@@ -48,8 +48,7 @@ def _normalize_value(value: Any) -> Any:
         return 0.0 if rounded == 0.0 else rounded
     if isinstance(value, dict):
         return {
-            str(k): _normalize_value(v)
-            for k, v in sorted(value.items(), key=lambda kv: str(kv[0]))
+            str(k): _normalize_value(v) for k, v in sorted(value.items(), key=lambda kv: str(kv[0]))
         }
     if isinstance(value, (list, tuple)):
         return [_normalize_value(item) for item in value]
@@ -100,3 +99,27 @@ def compute_file_raw_sha256(path: Path) -> str:
     """Compute raw SHA-256 hex digest of a file on disk."""
     with Path(path).open("rb") as fh:
         return hashlib.file_digest(fh, "sha256").hexdigest()
+
+
+def compute_legacy_canonical_telemetry_sha256(run: CanonicalRun) -> str:
+    """Deletion-only alias for imports made before official result preservation.
+
+    Earlier importers rebased samples to zero and discarded result fields. Keep
+    recognizing those tombstones across formats after the importer is corrected.
+    This conservative alias never becomes a new run's identity or training digest.
+    """
+    origin = run.observations[0].t_ms if run.observations else 0
+    observations = [
+        observation.model_copy(
+            update={
+                "t_ms": observation.t_ms - origin,
+                "extras": {
+                    key: value
+                    for key, value in observation.extras.items()
+                    if key not in {"completed", "finish_time_ms"}
+                },
+            }
+        )
+        for observation in run.observations
+    ]
+    return compute_canonical_telemetry_sha256(run.model_copy(update={"observations": observations}))

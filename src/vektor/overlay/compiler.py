@@ -32,6 +32,12 @@ from vektor.overlay.models import (
     OverlaySegmentSummary,
 )
 from vektor.overlay.prefs import OverlayPrefs, OverlayPrefsStore
+from vektor.practice.tombstones import (
+    lifecycle_operation_lock,
+    list_excluded_run_ids,
+    list_pending_delete_run_ids,
+)
+from vektor.storage.comparability import assert_comparability_ready
 from vektor.storage.store import LocalRunStore
 
 SUPPORTED_LIVE_METRIC_KEYS: frozenset[str] = frozenset(
@@ -84,10 +90,15 @@ def _runs_for_map_ruleset(
     map_uid: str,
     ruleset: str,
 ) -> list[CanonicalRun]:
+    unavailable = list_excluded_run_ids(store.base_dir) | list_pending_delete_run_ids(
+        store.base_dir
+    )
     return [
         r
         for r in store.list_runs()
-        if r.context.map_or_seed == map_uid and r.context.ruleset == ruleset
+        if r.context.map_or_seed == map_uid
+        and r.context.ruleset == ruleset
+        and r.run_id not in unavailable
     ]
 
 
@@ -101,91 +112,113 @@ def resolve_overlay_context(
     hypothesis_id: str | None = None,
 ) -> ResolvedOverlayContext:
     """Resolve runs & hypotheses isolated strictly to (map_uid, ruleset)."""
-    matching = _runs_for_map_ruleset(store, map_uid, ruleset)
-    if not matching:
-        raise OverlayNotFoundError(
-            f"No runs recorded for map '{map_uid}' under ruleset '{ruleset}'"
+    with lifecycle_operation_lock(store.base_dir):
+        assert_comparability_ready(store.base_dir)
+        matching = _runs_for_map_ruleset(store, map_uid, ruleset)
+        if not matching:
+            raise OverlayNotFoundError(
+                f"No runs recorded for map '{map_uid}' under ruleset '{ruleset}'"
+            )
+
+        runs_by_ck: dict[str, list[CanonicalRun]] = {}
+        for run in matching:
+            runs_by_ck.setdefault(run.context.comparability_key(), []).append(run)
+
+        # Sort comparability keys newest-first (preferring groups with reference runs).
+        ck_order = sorted(
+            runs_by_ck.keys(),
+            key=lambda ck: (
+                any(r.context.is_reference for r in runs_by_ck[ck]),
+                max(r.created_at for r in runs_by_ck[ck]),
+            ),
+            reverse=True,
         )
 
-    runs_by_ck: dict[str, list[CanonicalRun]] = {}
-    for run in matching:
-        runs_by_ck.setdefault(run.context.comparability_key(), []).append(run)
+        pin = prefs_store.get_pin(map_uid) if prefs_store is not None else None
+        pin_in_scope = pin is not None and pin.comparability_key in runs_by_ck
 
-    # Sort comparability keys newest-first (preferring groups with reference runs).
-    ck_order = sorted(
-        runs_by_ck.keys(),
-        key=lambda ck: (
-            any(r.context.is_reference for r in runs_by_ck[ck]),
-            max(r.created_at for r in runs_by_ck[ck]),
-        ),
-        reverse=True,
-    )
+        chosen_ck: str
+        if comparability_key is not None:
+            if comparability_key not in runs_by_ck:
+                raise OverlayValidationError(
+                    f"Comparability key '{comparability_key}' does not match "
+                    f"map '{map_uid}' / ruleset '{ruleset}'"
+                )
+            chosen_ck = comparability_key
+        elif pin_in_scope and pin is not None:
+            chosen_ck = pin.comparability_key
+        else:
+            chosen_ck = ck_order[0]
 
-    pin = prefs_store.get_pin(map_uid) if prefs_store is not None else None
-    pin_in_scope = pin is not None and pin.comparability_key in runs_by_ck
-
-    chosen_ck: str
-    if comparability_key is not None:
-        if comparability_key not in runs_by_ck:
-            raise OverlayValidationError(
-                f"Comparability key '{comparability_key}' does not match "
-                f"map '{map_uid}' / ruleset '{ruleset}'"
+        comp_runs = runs_by_ck[chosen_ck]
+        ref_runs = [r for r in comp_runs if r.context.is_reference and r.outcome.valid_run]
+        if not ref_runs:
+            raise OverlayNoReferencesError(
+                f"No reference runs available for map '{map_uid}' ({ruleset})"
             )
-        chosen_ck = comparability_key
-    elif pin_in_scope and pin is not None:
-        chosen_ck = pin.comparability_key
-    else:
-        chosen_ck = ck_order[0]
 
-    comp_runs = runs_by_ck[chosen_ck]
-    ref_runs = [r for r in comp_runs if r.context.is_reference and r.outcome.valid_run]
-    if not ref_runs:
-        ref_runs = [r for r in comp_runs if r.context.is_reference]
-    if not ref_runs:
-        raise OverlayNoReferencesError(
-            f"No reference runs available for map '{map_uid}' ({ruleset})"
+        player_runs = sorted(
+            (r for r in comp_runs if not r.context.is_reference),
+            key=lambda r: r.created_at,
+            reverse=True,
+        )
+        hypotheses = store.list_hypotheses(comparability_key=chosen_ck)
+        eligible_ids = {run.run_id for run in comp_runs}
+        ref_ids = {run.run_id for run in ref_runs}
+        attrs = {
+            attr.attribution_id: attr
+            for run in player_runs
+            for attr in store.list_attributions(run.run_id)
+            if set(attr.reference_run_ids) <= ref_ids
+        }
+        hypotheses = [
+            hyp
+            for hyp in hypotheses
+            if set(hyp.baseline_run_ids) <= eligible_ids
+            and set(hyp.followup_run_ids) <= eligible_ids
+            and hyp.attribution_id in attrs
+            and (
+                hyp.track_snapshot_id is None
+                or (
+                    bool(store.snapshot_reference_ids(hyp.track_snapshot_id))
+                    and set(store.snapshot_reference_ids(hyp.track_snapshot_id)) <= ref_ids
+                )
+            )
+        ]
+        hyp_ids = {h.hypothesis_id for h in hypotheses}
+
+        chosen_hyp_id: str | None = None
+        if hypothesis_id is not None:
+            if hypothesis_id not in hyp_ids:
+                raise OverlayValidationError(
+                    f"Hypothesis '{hypothesis_id}' does not belong to comparability '{chosen_ck}'"
+                )
+            chosen_hyp_id = hypothesis_id
+        elif pin_in_scope and pin is not None and pin.hypothesis_id in hyp_ids:
+            chosen_hyp_id = pin.hypothesis_id
+
+        named_runs = sorted(
+            (r for r in comp_runs if r.context.map_name),
+            key=lambda r: r.created_at,
+            reverse=True,
+        )
+        from vektor.adapters.trackmania.map_names import local_map_names
+
+        map_name = local_map_names().resolve(
+            map_uid, named_runs[0].context.map_name if named_runs else None
         )
 
-    player_runs = sorted(
-        (r for r in comp_runs if not r.context.is_reference),
-        key=lambda r: r.created_at,
-        reverse=True,
-    )
-    hypotheses = store.list_hypotheses(comparability_key=chosen_ck)
-    hyp_ids = {h.hypothesis_id for h in hypotheses}
-
-    chosen_hyp_id: str | None = None
-    if hypothesis_id is not None:
-        if hypothesis_id not in hyp_ids:
-            raise OverlayValidationError(
-                f"Hypothesis '{hypothesis_id}' does not belong to comparability '{chosen_ck}'"
-            )
-        chosen_hyp_id = hypothesis_id
-    elif pin_in_scope and pin is not None and pin.hypothesis_id in hyp_ids:
-        chosen_hyp_id = pin.hypothesis_id
-
-    named_runs = sorted(
-        (r for r in comp_runs if r.context.map_name),
-        key=lambda r: r.created_at,
-        reverse=True,
-    )
-    from vektor.adapters.trackmania.map_names import local_map_names
-
-    map_name = local_map_names().resolve(
-        map_uid, named_runs[0].context.map_name if named_runs else None
-    )
-
-    return ResolvedOverlayContext(
-        map_uid=map_uid,
-        map_name=map_name,
-        ruleset=ruleset,
-        comparability_key=chosen_ck,
-        comp_runs=comp_runs,
-        ref_runs=ref_runs,
-        player_runs=player_runs,
-        hypotheses=hypotheses,
-        pinned_hypothesis_id=chosen_hyp_id,
-    )
+        return ResolvedOverlayContext(
+            map_uid=map_uid,
+            map_name=map_name,
+            ruleset=ruleset,
+            comparability_key=chosen_ck,
+            comp_runs=comp_runs,
+            ref_runs=ref_runs,
+            player_runs=player_runs,
+            hypotheses=hypotheses,
+            pinned_hypothesis_id=chosen_hyp_id,
+        )
 
 
 def _resolve_track_and_segments(
@@ -194,26 +227,31 @@ def _resolve_track_and_segments(
 ) -> tuple[TrackGeometry, list[TrackSegment]]:
     """Prefer stored M1 snapshots read-only before inferring track geometry."""
     for hyp in ctx.hypotheses:
-        if (
-            hyp.hypothesis_id == ctx.pinned_hypothesis_id
-            and hyp.track_snapshot_id is not None
-        ):
+        if hyp.hypothesis_id == ctx.pinned_hypothesis_id and hyp.track_snapshot_id is not None:
             try:
-                return store.load_track_snapshot(hyp.track_snapshot_id)
+                return store.load_track_snapshot(
+                    hyp.track_snapshot_id,
+                    eligible_reference_run_ids={r.run_id for r in ctx.ref_runs},
+                )
             except KeyError:
                 pass
 
     for run in ctx.player_runs:
         snap_id = f"snap_{run.run_id}_{ctx.comparability_key}"
         try:
-            return store.load_track_snapshot(snap_id)
+            return store.load_track_snapshot(
+                snap_id, eligible_reference_run_ids={r.run_id for r in ctx.ref_runs}
+            )
         except KeyError:
             continue
 
     for hyp in ctx.hypotheses:
         if hyp.track_snapshot_id is not None:
             try:
-                return store.load_track_snapshot(hyp.track_snapshot_id)
+                return store.load_track_snapshot(
+                    hyp.track_snapshot_id,
+                    eligible_reference_run_ids={r.run_id for r in ctx.ref_runs},
+                )
             except KeyError:
                 continue
 
@@ -257,7 +295,8 @@ def _build_attributions_index(
         candidate_ids.update(hyp.baseline_run_ids)
     for rid in candidate_ids:
         for attr in store.list_attributions(rid):
-            index[attr.attribution_id] = attr
+            if set(attr.reference_run_ids) <= {r.run_id for r in ctx.ref_runs}:
+                index[attr.attribution_id] = attr
     return index
 
 
@@ -277,10 +316,12 @@ def _condense_drill(drill: str, primary: BehaviorPredicate) -> str:
 
 
 def _to_overlay_predicate(pred: BehaviorPredicate) -> OverlayPredicateTarget:
-    supported = (
-        pred.metric_key in SUPPORTED_LIVE_METRIC_KEYS
-        and pred.operator in {"le", "ge", "between", "delta_le"}
-    )
+    supported = pred.metric_key in SUPPORTED_LIVE_METRIC_KEYS and pred.operator in {
+        "le",
+        "ge",
+        "between",
+        "delta_le",
+    }
     return OverlayPredicateTarget(
         metric_key=pred.metric_key,
         operator=pred.operator,
@@ -399,116 +440,119 @@ def compile_overlay_brief(
     sample_step_m: float | None = None,
 ) -> OverlayBrief:
     """Compile a deterministic, read-only OverlayBrief for (map_uid, ruleset)."""
-    prefs = prefs_store.load() if prefs_store is not None else OverlayPrefs()
-    eff_lookahead = float(lookahead_m if lookahead_m is not None else prefs.lookahead_m)
-    eff_flash = float(flash_duration_s if flash_duration_s is not None else prefs.flash_duration_s)
-    eff_respawn = float(
-        respawn_deviation_m if respawn_deviation_m is not None else prefs.respawn_deviation_m
-    )
-    eff_step = float(sample_step_m if sample_step_m is not None else prefs.sample_step_m)
+    with lifecycle_operation_lock(store.base_dir):
+        prefs = prefs_store.load() if prefs_store is not None else OverlayPrefs()
+        eff_lookahead = float(lookahead_m if lookahead_m is not None else prefs.lookahead_m)
+        eff_flash = float(
+            flash_duration_s if flash_duration_s is not None else prefs.flash_duration_s
+        )
+        eff_respawn = float(
+            respawn_deviation_m if respawn_deviation_m is not None else prefs.respawn_deviation_m
+        )
+        eff_step = float(sample_step_m if sample_step_m is not None else prefs.sample_step_m)
 
-    ctx = resolve_overlay_context(
-        store,
-        map_uid=map_uid,
-        ruleset=ruleset,
-        prefs_store=prefs_store,
-        comparability_key=comparability_key,
-        hypothesis_id=hypothesis_id,
-    )
-    track, segments = _resolve_track_and_segments(store, ctx)
-    matched_line = _select_matched_line(track, ctx)
-    idx = _stride_indices(len(track.s_grid_m), eff_step, track.s_grid_m)
+        ctx = resolve_overlay_context(
+            store,
+            map_uid=map_uid,
+            ruleset=ruleset,
+            prefs_store=prefs_store,
+            comparability_key=comparability_key,
+            hypothesis_id=hypothesis_id,
+        )
+        track, segments = _resolve_track_and_segments(store, ctx)
+        matched_line = _select_matched_line(track, ctx)
+        idx = _stride_indices(len(track.s_grid_m), eff_step, track.s_grid_m)
 
-    track_points: list[OverlayCenterlinePoint] = []
-    for raw_i in idx:
-        i = int(raw_i)
-        nx = float(track.normals[i, 0])
-        nz = float(track.normals[i, 2])
-        mag = math.hypot(nx, nz)
-        if mag > 1e-9:
-            nx /= mag
-            nz /= mag
-        else:
-            nx, nz = 0.0, 1.0
-        track_points.append(
-            OverlayCenterlinePoint(
-                s_m=float(track.s_grid_m[i]),
-                x=float(track.centerline_points[i, 0]),
-                y=float(track.centerline_points[i, 1]),
-                z=float(track.centerline_points[i, 2]),
-                nx=nx,
-                nz=nz,
-                corridor_half_width_m=float(track.corridor_half_width_m[i]),
-                ref_t_ms=float(matched_line.t_ms[i]),
-                ref_speed_kmh=float(matched_line.speed_ms[i] * 3.6),
-                ref_x=float(matched_line.points[i, 0]),
-                ref_z=float(matched_line.points[i, 2]),
-                ref_lateral_offset_m=float(matched_line.lateral_offsets_vs_track_m[i]),
+        track_points: list[OverlayCenterlinePoint] = []
+        for raw_i in idx:
+            i = int(raw_i)
+            nx = float(track.normals[i, 0])
+            nz = float(track.normals[i, 2])
+            mag = math.hypot(nx, nz)
+            if mag > 1e-9:
+                nx /= mag
+                nz /= mag
+            else:
+                nx, nz = 0.0, 1.0
+            track_points.append(
+                OverlayCenterlinePoint(
+                    s_m=float(track.s_grid_m[i]),
+                    x=float(track.centerline_points[i, 0]),
+                    y=float(track.centerline_points[i, 1]),
+                    z=float(track.centerline_points[i, 2]),
+                    nx=nx,
+                    nz=nz,
+                    corridor_half_width_m=float(track.corridor_half_width_m[i]),
+                    ref_t_ms=float(matched_line.t_ms[i]),
+                    ref_speed_kmh=float(matched_line.speed_ms[i] * 3.6),
+                    ref_x=float(matched_line.points[i, 0]),
+                    ref_z=float(matched_line.points[i, 2]),
+                    ref_lateral_offset_m=float(matched_line.lateral_offsets_vs_track_m[i]),
+                )
             )
-        )
 
-    seg_summaries = [
-        OverlaySegmentSummary(
-            segment_id=seg.segment_id,
-            index=seg.index,
-            kind=seg.kind,
-            s_start_m=float(seg.s_start_m),
-            s_end_m=float(seg.s_end_m),
-            ref_elapsed_ms=max(
-                0.0,
-                float(
-                    np.interp(seg.s_end_m, matched_line.s_grid_m, matched_line.t_ms)
-                    - np.interp(seg.s_start_m, matched_line.s_grid_m, matched_line.t_ms)
+        seg_summaries = [
+            OverlaySegmentSummary(
+                segment_id=seg.segment_id,
+                index=seg.index,
+                kind=seg.kind,
+                s_start_m=float(seg.s_start_m),
+                s_end_m=float(seg.s_end_m),
+                ref_elapsed_ms=max(
+                    0.0,
+                    float(
+                        np.interp(seg.s_end_m, matched_line.s_grid_m, matched_line.t_ms)
+                        - np.interp(seg.s_start_m, matched_line.s_grid_m, matched_line.t_ms)
+                    ),
                 ),
-            ),
-            dominant_surface=seg.dominant_surface,
+                dominant_surface=seg.dominant_surface,
+            )
+            for seg in segments
+        ]
+
+        attrs_by_id = _build_attributions_index(store, ctx)
+        cues = _select_prioritized_cues(
+            ctx,
+            segments,
+            attrs_by_id,
+            matched_line,
+            lookahead_m=eff_lookahead,
         )
-        for seg in segments
-    ]
 
-    attrs_by_id = _build_attributions_index(store, ctx)
-    cues = _select_prioritized_cues(
-        ctx,
-        segments,
-        attrs_by_id,
-        matched_line,
-        lookahead_m=eff_lookahead,
-    )
+        version_seed = json.dumps(
+            {
+                "comp_key": ctx.comparability_key,
+                "matched_line_id": matched_line.line_id,
+                "ref_total_time_ms": round(float(matched_line.total_time_ms), 3),
+                "pinned": ctx.pinned_hypothesis_id,
+                "cues": [c.model_dump(mode="json") for c in cues],
+                "lookahead_m": eff_lookahead,
+                "flash_duration_s": eff_flash,
+                "respawn_deviation_m": eff_respawn,
+                "sample_step_m": eff_step,
+                "points": len(track_points),
+            },
+            sort_keys=True,
+        )
+        brief_version = hashlib.sha256(version_seed.encode("utf-8")).hexdigest()[:16]
 
-    version_seed = json.dumps(
-        {
-            "comp_key": ctx.comparability_key,
-            "matched_line_id": matched_line.line_id,
-            "ref_total_time_ms": round(float(matched_line.total_time_ms), 3),
-            "pinned": ctx.pinned_hypothesis_id,
-            "cues": [c.model_dump(mode="json") for c in cues],
-            "lookahead_m": eff_lookahead,
-            "flash_duration_s": eff_flash,
-            "respawn_deviation_m": eff_respawn,
-            "sample_step_m": eff_step,
-            "points": len(track_points),
-        },
-        sort_keys=True,
-    )
-    brief_version = hashlib.sha256(version_seed.encode("utf-8")).hexdigest()[:16]
-
-    return OverlayBrief(
-        brief_version=brief_version,
-        generated_at=datetime.now(UTC).isoformat(),
-        map_uid=ctx.map_uid,
-        map_name=ctx.map_name,
-        ruleset=ctx.ruleset,
-        comparability_key=ctx.comparability_key,
-        total_length_m=float(track.total_length_m),
-        sample_step_m=eff_step,
-        matched_line_id=matched_line.line_id,
-        valid_line_count=len(track.valid_lines),
-        ref_total_time_ms=float(matched_line.total_time_ms),
-        lookahead_m=eff_lookahead,
-        flash_duration_s=eff_flash,
-        respawn_deviation_m=eff_respawn,
-        pinned_hypothesis_id=ctx.pinned_hypothesis_id,
-        track_points=track_points,
-        segments=seg_summaries,
-        cues=cues,
-    )
+        return OverlayBrief(
+            brief_version=brief_version,
+            generated_at=datetime.now(UTC).isoformat(),
+            map_uid=ctx.map_uid,
+            map_name=ctx.map_name,
+            ruleset=ctx.ruleset,
+            comparability_key=ctx.comparability_key,
+            total_length_m=float(track.total_length_m),
+            sample_step_m=eff_step,
+            matched_line_id=matched_line.line_id,
+            valid_line_count=len(track.valid_lines),
+            ref_total_time_ms=float(matched_line.total_time_ms),
+            lookahead_m=eff_lookahead,
+            flash_duration_s=eff_flash,
+            respawn_deviation_m=eff_respawn,
+            pinned_hypothesis_id=ctx.pinned_hypothesis_id,
+            track_points=track_points,
+            segments=seg_summaries,
+            cues=cues,
+        )

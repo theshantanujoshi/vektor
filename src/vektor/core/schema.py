@@ -83,7 +83,7 @@ class RunContext(BaseModel):
             self.game.strip().lower(),
             self.category.strip().lower(),
             self.ruleset.strip().lower(),
-            self.map_or_seed.strip().lower(),
+            self.map_or_seed.strip(),
             (self.patch or "").strip().lower(),
             self.timing_method.strip().lower(),
         )

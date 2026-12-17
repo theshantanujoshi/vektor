@@ -15,7 +15,11 @@ from pathlib import Path
 from typing import IO, Literal
 
 from vektor.core.schema import CanonicalRun
-from vektor.practice.fingerprint import compute_canonical_telemetry_sha256, compute_file_raw_sha256
+from vektor.practice.fingerprint import (
+    compute_canonical_telemetry_sha256,
+    compute_file_raw_sha256,
+    compute_legacy_canonical_telemetry_sha256,
+)
 
 _BUSY_TIMEOUT_MS = 15000
 _READ_RETRY_ATTEMPTS = 5
@@ -442,6 +446,12 @@ def check_ingestion_tombstone(
     """Two-phase lazy ingestion gate matching global run_id or comparability-scoped hashes."""
     comp_key = run.context.comparability_key()
     telemetry_sha = precomputed_telemetry_sha256 or compute_canonical_telemetry_sha256(run)
+    # Old map keys and importer fingerprints are deletion-only aliases. Retain
+    # conservative suppression when finalized history lacks original map casing.
+    from vektor.storage.comparability import legacy_comparability_key
+
+    legacy_key = legacy_comparability_key(run.context)
+    legacy_telemetry_sha = compute_legacy_canonical_telemetry_sha256(run)
 
     def _query(conn: sqlite3.Connection) -> TombstoneMatch | None:
         row = conn.execute(
@@ -454,14 +464,14 @@ def check_ingestion_tombstone(
                 run_id = ?
                 OR (
                     telemetry_sha256 IS NOT NULL
-                    AND comparability_key = ?
-                    AND telemetry_sha256 = ?
+                    AND comparability_key IN (?, ?)
+                    AND telemetry_sha256 IN (?, ?)
                 )
               )
             ORDER BY CASE WHEN run_id = ? THEN 0 ELSE 1 END, created_at ASC, tombstone_id ASC
             LIMIT 1
             """,
-            (run.run_id, comp_key, telemetry_sha, run.run_id),
+            (run.run_id, comp_key, legacy_key, telemetry_sha, legacy_telemetry_sha, run.run_id),
         ).fetchone()
         if row is not None:
             matched_by: Literal["run_id", "telemetry_sha256", "raw_file_sha256"] = (
@@ -488,10 +498,10 @@ def check_ingestion_tombstone(
             WHERE status = 'active'
               AND telemetry_sha256 IS NULL
               AND raw_file_sha256 IS NOT NULL
-              AND comparability_key = ?
+              AND comparability_key IN (?, ?)
             LIMIT 1
             """,
-            (comp_key,),
+            (comp_key, legacy_key),
         ).fetchone()
         if has_legacy is None:
             return None
@@ -504,12 +514,12 @@ def check_ingestion_tombstone(
             WHERE status = 'active'
               AND telemetry_sha256 IS NULL
               AND raw_file_sha256 IS NOT NULL
-              AND comparability_key = ?
+              AND comparability_key IN (?, ?)
               AND raw_file_sha256 = ?
             ORDER BY created_at ASC, tombstone_id ASC
             LIMIT 1
             """,
-            (comp_key, raw_sha),
+            (comp_key, legacy_key, raw_sha),
         ).fetchone()
         if legacy_row is None:
             return None

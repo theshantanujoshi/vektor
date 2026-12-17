@@ -53,7 +53,7 @@ from vektor.practice.tombstones import (
     delete_execution_lock,
     lifecycle_operation_lock,
 )
-from vektor.storage.store import LocalRunStore, ReferenceCitationError, _safe_npz_stem
+from vektor.storage.store import LocalRunStore, ReferenceCitationError, is_owned_observation_path
 from vektor.watcher.db import (
     IngestReceiptRecord,
     PriorWatcherReceiptState,
@@ -495,16 +495,16 @@ class DeletionService:
         if snapshot.obs_npz_path is not None:
             saved = previous.get(("obs_npz", snapshot.obs_npz_path))
             if saved is None or saved.status == "failed_transient":
-                owned_observations = self.run_store.obs_dir.absolute() / (
-                    _safe_npz_stem(snapshot.run_id) + ".npz"
-                )
-                roots = (
-                    (self.run_store.obs_dir,)
-                    if Path(snapshot.obs_npz_path) == owned_observations else ()
-                )
-                results.append(unlink_capture(
-                    snapshot.obs_npz_path, "obs_npz", roots, (".npz",)
-                ))
+                with lifecycle_operation_lock(self.base_dir):
+                    roots = (
+                        (self.run_store.obs_dir,)
+                        if is_owned_observation_path(
+                            self.run_store.obs_dir, snapshot.run_id, Path(snapshot.obs_npz_path)
+                        ) else ()
+                    )
+                    results.append(unlink_capture(
+                        snapshot.obs_npz_path, "obs_npz", roots, (".npz",)
+                    ))
         if snapshot.delete_source_file:
             roots = self._watch_roots()
             priors = {item.source_path: item for item in snapshot.prior_watcher_receipts}

@@ -20,6 +20,11 @@ from vektor.narrator.models import (
     RunDebriefOutput,
     RunDebriefPayload,
 )
+from vektor.practice.tombstones import (
+    lifecycle_operation_lock,
+    list_excluded_run_ids,
+    list_pending_delete_run_ids,
+)
 from vektor.storage.store import LocalRunStore
 
 
@@ -47,16 +52,31 @@ def _resolve_refs_and_report(
     attributions: list[PerformanceAttribution],
     hypotheses: list[CoachingHypothesis],
 ) -> tuple[list[CanonicalRun], str | None, Any]:
+    with lifecycle_operation_lock(store.base_dir):
+        return _resolve_refs_and_report_locked(store, player_run, attributions, hypotheses)
+
+
+def _resolve_refs_and_report_locked(
+    store: LocalRunStore,
+    player_run: CanonicalRun,
+    attributions: list[PerformanceAttribution],
+    hypotheses: list[CoachingHypothesis],
+) -> tuple[list[CanonicalRun], str | None, Any]:
     comp_key = player_run.context.comparability_key()
-    ref_ids = attributions[0].reference_run_ids if attributions else []
-    ref_runs: list[CanonicalRun] = []
-    for rid in ref_ids:
-        try:
-            ref_runs.append(store.load_run(rid))
-        except KeyError:
-            continue
-    if not ref_runs:
-        ref_runs = store.list_runs(comparability_key=comp_key, is_reference=True)
+    unavailable = list_excluded_run_ids(store.base_dir) | list_pending_delete_run_ids(
+        store.base_dir
+    )
+    eligible = {
+        run.run_id: run
+        for run in store.list_runs(comparability_key=comp_key, is_reference=True)
+        if run.run_id not in unavailable and run.outcome.valid_run and run.outcome.completed
+    }
+    ref_ids = list(dict.fromkeys(rid for attr in attributions for rid in attr.reference_run_ids))
+    if not set(ref_ids) <= eligible.keys():
+        raise RunNotAnalyzedError(
+            f"Run '{player_run.run_id}' cites ineligible reference runs; analyze it again."
+        )
+    ref_runs = [eligible[rid] for rid in ref_ids] if ref_ids else list(eligible.values())
     if not ref_runs:
         raise RunNotAnalyzedError(
             f"Run '{player_run.run_id}' has no comparable reference runs in store."
@@ -72,7 +92,9 @@ def _resolve_refs_and_report(
     )
     for snap_id in snap_candidates:
         try:
-            track, _segments = store.load_track_snapshot(snap_id)
+            track, _segments = store.load_track_snapshot(
+                snap_id, eligible_reference_run_ids=set(eligible)
+            )
             player_aligned = align_run_to_track(player_run, track)
             matched_line_id = player_aligned.matched_line_id
             break

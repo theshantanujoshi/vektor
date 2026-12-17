@@ -108,7 +108,7 @@ def ingest_run(
             )
         assert_runs_not_deleting(store.base_dir, [run.run_id])
         store.save_run(run)
-    return run
+        return store.load_run(run.run_id)
 
 
 def _practice_db_initialized(base_dir: Path) -> bool:
@@ -455,7 +455,7 @@ def analyze_run_against_references(
             [r.run_id for r in ref_runs],
             owner_run_id=player_run.run_id,
         )
-        store.save_run(enriched_player)
+        store.save_run(enriched_player, analysis_update=True)
         store.save_attributions(attributions)
         for hyp in hypotheses:
             store.save_hypothesis(hyp)
@@ -487,6 +487,9 @@ def _build_verify_hypothesis_fn(
         post_save_hook: Callable[[LocalRunStore, CoachingHypothesis], None] | None = None,
     ) -> CoachingHypothesis:
         """Align follow-up runs and empirically test behavioral adherence + segment gain."""
+        from vektor.storage.comparability import assert_comparability_ready
+
+        assert_comparability_ready(store.base_dir)
         hyp = store.load_hypothesis(hypothesis_id)
         comp_key = hyp.comparability_key
         _, _, cited_ref_ids = _snapshot_and_attr_citation_ids(store, hyp)

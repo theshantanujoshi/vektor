@@ -104,6 +104,9 @@ class PracticeStore:
             if not stat.S_ISDIR(self.db_path.parent.lstat().st_mode):
                 raise TombstoneReadinessError(f"Invalid practice directory: {self.db_path.parent}")
             with lifecycle_operation_lock(self.base_dir):
+                from vektor.storage.comparability import assert_comparability_ready
+
+                assert_comparability_ready(self.base_dir)
                 self._initialize()
         except sqlite3.Error as exc:
             raise PracticeSchemaCorruptError(f"Cannot validate {self.db_path}: {exc}") from exc

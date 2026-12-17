@@ -292,10 +292,7 @@ def _write_equivalent_telemetry_formats(
                 "up": {"x": f["up"][0], "y": f["up"][1], "z": f["up"][2]},
                 "dir": {"x": f["heading"][0], "y": f["heading"][1], "z": f["heading"][2]},
                 "fLGroundContactMaterial": f["fl_surface"],
-                "mean_slip": (
-                    f["fl_slip"] + f["fr_slip"] + f["rl_slip"] + f["rr_slip"]
-                )
-                / 4.0,
+                "mean_slip": (f["fl_slip"] + f["fr_slip"] + f["rl_slip"] + f["rr_slip"]) / 4.0,
             }
             for f in frames
         ],
@@ -973,7 +970,7 @@ def test_verify_hypothesis_paused_basis_and_run_overwrite_rejection(
     assert live_h.status == HypothesisStatus.TESTING
     assert live_h.followup_run_ids == []
 
-    # Subcase B: Underlying follow-up run overwritten via store.save_run() while TESTING.
+    # Subcase B: Public replacement is rejected before it can alter evidence.
     entered_eval.clear()
     release_eval.clear()
     errs.clear()
@@ -990,7 +987,21 @@ def test_verify_hypothesis_paused_basis_and_run_overwrite_rejection(
         seed=777,
         is_reference=False,
     )
-    store.save_run(mutated_follow)
+    from vektor.storage.store import RunIdentityConflictError
+
+    with pytest.raises(RunIdentityConflictError):
+        store.save_run(mutated_follow)
+    # Keep the defensive verification-basis check exercised for an out-of-band
+    # SQLite edit, which intentionally bypasses the public immutable store API.
+    with sqlite3.connect(store.db_path) as conn:
+        conn.execute(
+            "UPDATE runs SET outcome_json=?, total_time_ms=? WHERE run_id=?",
+            (
+                mutated_follow.outcome.model_dump_json(),
+                mutated_follow.outcome.total_time_ms,
+                mutated_follow.run_id,
+            ),
+        )
     release_eval.set()
     t_v2.join(timeout=5)
     monkeypatch.setattr(pipeline_mod, "evaluate_hypothesis", orig_eval)
@@ -1335,3 +1346,53 @@ def test_verify_hypothesis_hook_ordering_and_lock_lifetime(tmp_path: Path) -> No
     assert is_lifecycle_operation_lock_held(home) is False
     with lifecycle_operation_lock(home, timeout_s=0.1):
         pass
+
+
+@pytest.mark.parametrize("format_name", ["jsonl", "csv"])
+def test_legacy_deleted_fingerprint_blocks_new_parser_and_format(
+    tmp_path: Path, format_name: str
+) -> None:
+    from vektor.practice.fingerprint import compute_legacy_canonical_telemetry_sha256
+    from vektor.storage.comparability import legacy_comparability_key
+
+    jsonl_path, csv_path, _ = _write_equivalent_telemetry_formats(tmp_path)
+    lines = [json.loads(line) for line in jsonl_path.read_text().splitlines()]
+    for frame in lines[1:]:
+        frame["t_ms"] += 25
+    lines[-1].update({"completed": True, "finish_time_ms": 100})
+    jsonl_path.write_text("\n".join(json.dumps(line) for line in lines) + "\n")
+    with csv_path.open(newline="") as handle:
+        csv_rows = list(csv.reader(handle))
+    csv_rows[0].extend(["completed", "finish_time_ms"])
+    for row in csv_rows[1:]:
+        row[0] = str(float(row[0]) + 25)
+        row.extend(["", ""])
+    csv_rows[-1][-2:] = ["true", "100"]
+    with csv_path.open("w", newline="") as handle:
+        csv.writer(handle).writerows(csv_rows)
+    source = ingest_run(LocalRunStore(tmp_path / "probe"), jsonl_path, run_id="original-probe")
+    assert source.observations[0].t_ms == 25
+    legacy_sha = compute_legacy_canonical_telemetry_sha256(source)
+    assert legacy_sha != compute_canonical_telemetry_sha256(source)
+    home = tmp_path / "home"
+    db = _init_practice_db(home)
+    _insert_tombstone(
+        db,
+        tombstone_id="old-tomb",
+        run_id="deleted-original",
+        comparability_key=legacy_comparability_key(source.context),
+        telemetry_sha256=legacy_sha,
+        raw_file_sha256="0" * 64,
+    )
+    path = jsonl_path if format_name == "jsonl" else csv_path
+    with pytest.raises(DeletedRunTombstoneError) as caught:
+        ingest_run(
+            LocalRunStore(home),
+            path,
+            run_id="new-name",
+            context_overrides={
+                "map_or_seed": source.context.map_or_seed,
+                "ruleset": source.context.ruleset,
+            },
+        )
+    assert caught.value.matched_by == "telemetry_sha256"

@@ -224,6 +224,9 @@ def test_repin_with_identical_bytes_and_clear_reinstall_both_advance_generation(
 def test_crash_at_equal_byte_replacement_retires_previous_and_reserved_generations(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, after_replace: bool
 ) -> None:
+    # Establish a current-format library before installing context-free test pins;
+    # pre-existing unversioned pins correctly require legacy scope migration.
+    store = LocalRunStore(tmp_path)
     _fixed_pin_timestamp(monkeypatch)
     prefs, journal, executor = _production(tmp_path)
     journal.pin_map(MAP, comparability_key=COMP, hypothesis_id=HYP)
@@ -247,7 +250,7 @@ def test_crash_at_equal_byte_replacement_retires_previous_and_reserved_generatio
     assert restarted.snapshot_reader.capture_pin_identity(MAP).capture_status == "unverified"
     assert restarted.execute(row).resolution_code == "unreliable_live_pin_identity"
     service = PracticeService(
-        base_dir=tmp_path, run_store=LocalRunStore(tmp_path), pin_clear_executor=restarted,
+        base_dir=tmp_path, run_store=store, pin_clear_executor=restarted,
     )
     assert not service.reconcile().errors
     recovered = restarted.snapshot_reader.capture_pin_identity(MAP)

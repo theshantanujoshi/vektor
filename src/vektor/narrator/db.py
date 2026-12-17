@@ -28,8 +28,11 @@ class NarratorStore:
     """Thread/process-safe SQLite store (`~/.vektor/narrator.db`), isolated from M1 `vektor.db`."""
 
     def __init__(self, base_dir: Path, *, busy_timeout_ms: int = 15000) -> None:
+        from vektor.storage.comparability import assert_comparability_ready
+
         self.base_dir = Path(base_dir)
         self.base_dir.mkdir(parents=True, exist_ok=True)
+        assert_comparability_ready(self.base_dir)
         self.db_path = self.base_dir / "narrator.db"
         self.busy_timeout_ms = int(busy_timeout_ms)
         self._init_db()

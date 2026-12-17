@@ -10,6 +10,7 @@ import os
 import re
 import sqlite3
 import sys
+import uuid
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
@@ -38,6 +39,7 @@ from vektor.practice.tombstones import (
     is_delete_execution_lock_held,
     is_run_pending_delete_outbox,
     lifecycle_operation_lock,
+    list_pending_delete_run_ids,
 )
 
 if TYPE_CHECKING:
@@ -71,6 +73,10 @@ _VALID_NOISE_SOURCES: frozenset[str] = frozenset(
 
 class ReferenceCitationError(ValueError):
     """Raised when unforced deletion targets a reference run cited by remaining analyses."""
+
+
+class RunIdentityConflictError(ValueError):
+    """A persisted run ID cannot be reused for different source inputs."""
 
 
 class HypothesisTransitionConflictError(ValueError):
@@ -122,17 +128,15 @@ def _has_valid_evaluation_summary(summary: dict[str, float | int | str]) -> bool
     return summary.get("noise_source") in _VALID_NOISE_SOURCES
 
 
-def _claim_verified_verdict_issuer() -> (
-    Callable[[LocalRunStore, CoachingHypothesis], contextlib.AbstractContextManager[None]]
-):
+def _claim_verified_verdict_issuer() -> Callable[
+    [LocalRunStore, CoachingHypothesis], contextlib.AbstractContextManager[None]
+]:
     """Register and return the one-shot terminal verdict save issuer for vektor.pipeline."""
     global _ISSUER_CLAIMED
     if hasattr(sys, "_getframe"):
         caller_module = sys._getframe(1).f_globals.get("__name__")
         if caller_module != "vektor.pipeline":
-            raise RuntimeError(
-                f"Unauthorized terminal verdict issuer claim from '{caller_module}'"
-            )
+            raise RuntimeError(f"Unauthorized terminal verdict issuer claim from '{caller_module}'")
     if _ISSUER_CLAIMED:
         raise RuntimeError("Terminal verdict issuer has already been claimed")
     _ISSUER_CLAIMED = True
@@ -187,6 +191,23 @@ def _safe_npz_stem(run_id: str) -> str:
     return f"{cleaned[:64]}_{digest}"
 
 
+def is_owned_observation_path(obs_dir: Path, run_id: str, path: Path) -> bool:
+    """Recognize contained legacy and immutable versioned archives for one run."""
+    from vektor.practice.cleanup import check_cleanup_path
+    from vektor.practice.deletion_models import UnsafeSourcePathError
+
+    stem = re.escape(_safe_npz_stem(run_id))
+    if not re.fullmatch(rf"{stem}(?:--[0-9a-f]{{32}})?\.npz", path.name):
+        return False
+    if path.parent != obs_dir.absolute():
+        return False
+    try:
+        check_cleanup_path(str(path), (obs_dir,), (".npz",))
+    except (OSError, UnsafeSourcePathError):
+        return False
+    return True
+
+
 class LocalRunStore:
     """Self-contained SQLite + NPZ repository for player history, references, and hypotheses."""
 
@@ -196,6 +217,7 @@ class LocalRunStore:
         self.base_dir.mkdir(parents=True, exist_ok=True)
         self.obs_dir.mkdir(parents=True, exist_ok=True)
         self.db_path = self.base_dir / "vektor.db"
+        self._orphan_scan: Any = None
         self._init_db()
 
     @contextmanager
@@ -280,8 +302,25 @@ class LocalRunStore:
                 );
                 """
             )
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS storage_meta "
+                "(key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+            )
+            if conn.execute("SELECT 1 FROM runs LIMIT 1").fetchone() is None:
+                from vektor.storage.comparability import library_scope_keys
+
+                try:
+                    no_history = not library_scope_keys(self.base_dir)
+                except sqlite3.Error:
+                    no_history = False
+                if no_history:
+                    conn.execute(
+                        "INSERT OR IGNORE INTO storage_meta VALUES ('comparability_version', '2')"
+                    )
 
     def _save_observations_npz(self, run: CanonicalRun) -> tuple[Path, dict[str, Any]]:
+        from vektor.practice.cleanup import check_cleanup_path
+
         obs = run.observations
         n = len(obs)
         seq = np.array([o.seq for o in obs], dtype=np.int32)
@@ -324,22 +363,33 @@ class LocalRunStore:
             dtype=np.uint8,
         )
 
-        npz_path = self.obs_dir / f"{_safe_npz_stem(run.run_id)}.npz"
-        np.savez_compressed(
-            npz_path,
-            seq=seq,
-            t_ms=t_ms,
-            pos=pos,
-            vel=vel,
-            speed_ms=speed_ms,
-            has_heading=has_heading,
-            heading=heading,
-            has_up=has_up,
-            up=up,
-            prov_idx=prov_idx,
-            inputs_json=inputs_bytes,
-            extras_json=extras_bytes,
-        )
+        npz_path = self.obs_dir / f"{_safe_npz_stem(run.run_id)}--{uuid.uuid4().hex}.npz"
+        temporary_path = npz_path.with_suffix(".tmp")
+        # A failed/partial write never touches a previously committed archive.
+        check_cleanup_path(str(npz_path), (self.obs_dir,), (".npz",))
+        try:
+            with temporary_path.open("xb") as archive:
+                np.savez_compressed(
+                    archive,
+                    seq=seq,
+                    t_ms=t_ms,
+                    pos=pos,
+                    vel=vel,
+                    speed_ms=speed_ms,
+                    has_heading=has_heading,
+                    heading=heading,
+                    has_up=has_up,
+                    up=up,
+                    prov_idx=prov_idx,
+                    inputs_json=inputs_bytes,
+                    extras_json=extras_bytes,
+                )
+                archive.flush()
+                os.fsync(archive.fileno())
+            os.replace(temporary_path, npz_path)
+        except BaseException:
+            temporary_path.unlink(missing_ok=True)
+            raise
         meta = {
             "count": n,
             "provenances": prov_table,
@@ -350,6 +400,8 @@ class LocalRunStore:
     def _load_observations_npz(
         self, run_id: str, npz_path: Path, meta: dict[str, Any]
     ) -> list[RawObservation]:
+        if not is_owned_observation_path(self.obs_dir, run_id, npz_path):
+            raise ValueError(f"Unowned observation archive for run '{run_id}'")
         with np.load(npz_path, allow_pickle=False) as data:
             seq = data["seq"]
             t_ms = data["t_ms"]
@@ -397,36 +449,79 @@ class LocalRunStore:
             )
         return observations
 
-    def save_run(self, run: CanonicalRun) -> None:
-        """Persist a canonical run across SQLite metadata and compressed NPZ frames."""
+    def save_run(self, run: CanonicalRun, *, analysis_update: bool = False) -> None:
+        """Insert immutable source inputs; explicitly update only derived analysis fields.
+
+        Reingestion of identical inputs preserves existing derived analysis. The pipeline
+        may update decisions and segment outcomes, never telemetry or source context.
+        """
         with lifecycle_operation_lock(self.base_dir):
+            from vektor.storage.comparability import assert_comparability_ready
+
+            assert_comparability_ready(self.base_dir)
             assert_runs_not_deleting(self.base_dir, [run.run_id])
+            with self._connect() as conn:
+                existing = conn.execute(
+                    "SELECT * FROM runs WHERE run_id = ?", (run.run_id,)
+                ).fetchone()
+            if existing is not None:
+                stored = self._row_to_run(existing)
+                exclude = {
+                    "created_at": True,
+                    "decisions": True,
+                    "outcome": {"segment_outcomes"},
+                }
+                if stored.model_dump(exclude=exclude) != run.model_dump(exclude=exclude):
+                    raise RunIdentityConflictError(
+                        f"Run '{run.run_id}' already exists with different inputs"
+                    )
+                if analysis_update:
+                    with self._write_tx() as conn:
+                        conn.execute(
+                            "UPDATE runs SET decisions_json = ?, outcome_json = ? WHERE run_id = ?",
+                            (
+                                json.dumps([d.model_dump(mode="json") for d in run.decisions]),
+                                run.outcome.model_dump_json(),
+                                run.run_id,
+                            ),
+                        )
+                return
             npz_path, obs_meta = self._save_observations_npz(run)
-            with self._write_tx() as conn:
-                conn.execute(
-                    """
-                    INSERT OR REPLACE INTO runs (
+            try:
+                with self._write_tx() as conn:
+                    conn.execute(
+                        """
+                    INSERT INTO runs (
                         run_id, player_id, comparability_key, is_reference, created_at,
                         total_time_ms, valid_run, context_json, events_json,
                         decisions_json, outcome_json, obs_meta_json, obs_npz_path
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (
-                        run.run_id,
-                        run.player_id,
-                        run.context.comparability_key(),
-                        1 if run.context.is_reference else 0,
-                        run.created_at.isoformat(),
-                        run.outcome.total_time_ms,
-                        1 if run.outcome.valid_run else 0,
-                        run.context.model_dump_json(),
-                        json.dumps([e.model_dump(mode="json") for e in run.events]),
-                        json.dumps([d.model_dump(mode="json") for d in run.decisions]),
-                        run.outcome.model_dump_json(),
-                        json.dumps(obs_meta),
-                        str(npz_path),
-                    ),
-                )
+                        (
+                            run.run_id,
+                            run.player_id,
+                            run.context.comparability_key(),
+                            1 if run.context.is_reference else 0,
+                            run.created_at.isoformat(),
+                            run.outcome.total_time_ms,
+                            1 if run.outcome.valid_run else 0,
+                            run.context.model_dump_json(),
+                            json.dumps([e.model_dump(mode="json") for e in run.events]),
+                            json.dumps([d.model_dump(mode="json") for d in run.decisions]),
+                            run.outcome.model_dump_json(),
+                            json.dumps(obs_meta),
+                            str(npz_path),
+                        ),
+                    )
+            except BaseException:
+                # If a transaction wrapper raises after COMMIT, retain its referenced file.
+                with self._connect() as conn:
+                    referenced = conn.execute(
+                        "SELECT 1 FROM runs WHERE obs_npz_path = ?", (str(npz_path),)
+                    ).fetchone()
+                if referenced is None:
+                    npz_path.unlink(missing_ok=True)
+                raise
 
     def _row_to_run(self, row: sqlite3.Row) -> CanonicalRun:
         run_id = str(row["run_id"])
@@ -446,11 +541,13 @@ class LocalRunStore:
         )
 
     def load_run(self, run_id: str) -> CanonicalRun:
-        with self._connect() as conn:
-            row = conn.execute("SELECT * FROM runs WHERE run_id = ?", (run_id,)).fetchone()
-        if row is None:
-            raise KeyError(f"Run '{run_id}' not found in LocalRunStore")
-        return self._row_to_run(row)
+        # Keep the archive alive from metadata selection through frame materialization.
+        with lifecycle_operation_lock(self.base_dir):
+            with self._connect() as conn:
+                row = conn.execute("SELECT * FROM runs WHERE run_id = ?", (run_id,)).fetchone()
+            if row is None:
+                raise KeyError(f"Run '{run_id}' not found in LocalRunStore")
+            return self._row_to_run(row)
 
     def list_runs(
         self,
@@ -473,18 +570,60 @@ class LocalRunStore:
 
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         sql = f"SELECT * FROM runs {where} ORDER BY total_time_ms ASC"
-        with self._connect() as conn:
-            rows = conn.execute(sql, params).fetchall()
-        return [self._row_to_run(r) for r in rows]
+        with lifecycle_operation_lock(self.base_dir):
+            if comparability_key is not None:
+                from vektor.storage.comparability import assert_comparability_ready
+
+                assert_comparability_ready(self.base_dir)
+            with self._connect() as conn:
+                rows = conn.execute(sql, params).fetchall()
+            return [self._row_to_run(r) for r in rows]
+
+    def cleanup_observation_orphans(self, *, limit: int = 100) -> int:
+        """Bound work to at most limit directory entries, preserving readers and references.
+
+        Pending deletion owns archives until its durable cleanup stage completes.
+        Legacy archive names are retained; only our versioned NPZ/temp names qualify.
+        """
+        from vektor.practice.cleanup import check_cleanup_path
+        from vektor.practice.deletion_models import UnsafeSourcePathError
+
+        removed = 0
+        with lifecycle_operation_lock(self.base_dir):
+            if limit <= 0 or list_pending_delete_run_ids(self.base_dir):
+                return 0
+            with self._connect() as conn:
+                references = {Path(row[0]) for row in conn.execute("SELECT obs_npz_path FROM runs")}
+            # Retain the iterator between bounded passes so referenced entries at
+            # the start of a large directory cannot starve later orphan archives.
+            if self._orphan_scan is None:
+                self._orphan_scan = os.scandir(self.obs_dir)
+            for _ in range(limit):
+                try:
+                    entry = next(self._orphan_scan)
+                except StopIteration:
+                    self._orphan_scan.close()
+                    self._orphan_scan = None
+                    break
+                path = Path(entry.path)
+                if path in references or not re.fullmatch(
+                    r"[A-Za-z0-9_.-]+_[0-9a-f]{10}--[0-9a-f]{32}\.(npz|tmp)", path.name
+                ):
+                    continue
+                try:
+                    check_cleanup_path(str(path), (self.obs_dir,), (".npz", ".tmp"))
+                    path.unlink(missing_ok=True)
+                except (OSError, UnsafeSourcePathError):
+                    continue
+                removed += 1
+        return removed
 
     def save_attributions(self, attributions: list[PerformanceAttribution]) -> None:
         if not attributions:
             return
         target_ids = sorted({a.target_run_id for a in attributions})
         cited_ids = [
-            rid
-            for attr in attributions
-            for rid in (attr.target_run_id, *attr.reference_run_ids)
+            rid for attr in attributions for rid in (attr.target_run_id, *attr.reference_run_ids)
         ]
         with lifecycle_operation_lock(self.base_dir):
             assert_runs_not_deleting(self.base_dir, cited_ids)
@@ -592,7 +731,7 @@ class LocalRunStore:
         return json.loads(row[0]) if row else []
 
     def load_track_snapshot(
-        self, snapshot_id: str
+        self, snapshot_id: str, *, eligible_reference_run_ids: set[str] | None = None
     ) -> tuple[TrackGeometry, list[TrackSegment]]:
         """Reload persisted TrackGeometry and TrackSegments for deterministic verification."""
         from vektor.alignment.segments import TrackSegment
@@ -600,12 +739,19 @@ class LocalRunStore:
 
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT payload_json FROM track_snapshots WHERE snapshot_id = ?",
+                "SELECT payload_json, reference_run_ids_json FROM track_snapshots "
+                "WHERE snapshot_id = ?",
                 (snapshot_id,),
             ).fetchone()
         if row is None:
             raise KeyError(f"Track snapshot '{snapshot_id}' not found")
         raw = json.loads(row["payload_json"])
+        if eligible_reference_run_ids is not None:
+            citations = set(json.loads(row["reference_run_ids_json"]))
+            for line in raw["valid_lines"]:
+                citations.update(line["run_ids"])
+            if not citations or not citations <= eligible_reference_run_ids:
+                raise KeyError(f"Track snapshot '{snapshot_id}' has ineligible references")
         valid_lines = tuple(
             ReferenceLine(
                 line_id=str(line["line_id"]),
@@ -774,9 +920,7 @@ class LocalRunStore:
                 str(r["attribution_id"])
                 for r in attr_rows
                 if run_id
-                in PerformanceAttribution.model_validate_json(
-                    r["payload_json"]
-                ).reference_run_ids
+                in PerformanceAttribution.model_validate_json(r["payload_json"]).reference_run_ids
             ]
 
             target_own_attrs = {
@@ -929,10 +1073,7 @@ class LocalRunStore:
             if hyp.attribution_id in deleted_attr_ids or not remaining_baselines:
                 cascaded_hypothesis_ids.append(hyp.hypothesis_id)
                 continue
-            if (
-                hyp.track_snapshot_id
-                and hyp.track_snapshot_id not in unconditional_deleted_snaps
-            ):
+            if hyp.track_snapshot_id and hyp.track_snapshot_id not in unconditional_deleted_snaps:
                 surviving_cited_snaps.add(hyp.track_snapshot_id)
             surviving_hyps.append(hyp)
 
