@@ -115,6 +115,7 @@ class TelemetryWatcherService:
         retry_base_seconds: float = 1.0,
         scan_existing_default: bool = True,
         on_ingested: Callable[[str], None] | None = None,
+        on_stopped: Callable[[], None] | None = None,
     ) -> None:
         self.run_store = run_store
         self.watcher_store = watcher_store
@@ -126,6 +127,7 @@ class TelemetryWatcherService:
         self.retry_base_seconds = max(0.05, float(retry_base_seconds))
         self.scan_existing_default = scan_existing_default
         self._on_ingested = on_ingested
+        self._on_stopped = on_stopped
 
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
@@ -169,12 +171,14 @@ class TelemetryWatcherService:
         )
         self._worker.start()
 
-    def stop(self) -> None:
-        """Stop watcher thread and watchdog observer cleanly."""
+    def stop(self, *, timeout_s: float = 5.0) -> bool:
+        """Request shutdown; keep ownership until the worker actually exits."""
         self._stop_event.set()
         self._wakeup.set()
         if self._worker is not None:
-            self._worker.join(timeout=5.0)
+            self._worker.join(timeout=timeout_s)
+            if self._worker.is_alive():
+                return False
             self._worker = None
         self._stop_observer()
         try:
@@ -185,6 +189,8 @@ class TelemetryWatcherService:
             )
         except Exception:  # pragma: no cover - defensive shutdown guard
             _logger.debug("Ignoring watcher state update failure during shutdown", exc_info=True)
+
+        return True
 
     def pause(self) -> None:
         self._paused = True
@@ -252,32 +258,42 @@ class TelemetryWatcherService:
     # Internal orchestration
     # ------------------------------------------------------------------
     def _run_loop(self) -> None:
-        while not self._stop_event.is_set():
-            try:
-                now_mono = time.monotonic()
-                if not self._paused:
-                    self._sync_observer_watches()
-                    if (now_mono - self._last_full_scan_mono) >= self.full_scan_interval_seconds:
-                        self._scan_all_sources(update_baseline_only=False)
-                        self._last_full_scan_mono = time.monotonic()
-                    self._process_pending_once()
-                    self.watcher_store.set_runtime_state(
-                        owner_mode="external" if self.owner_mode == "external" else "embedded",
-                        owner_pid=os.getpid(),
-                        state="paused" if self._paused else "running",
-                        last_scan_at=utc_now_iso(),
-                        bump_revision=False,
-                    )
-            except Exception as exc:  # pragma: no cover - defensive background guard
-                _logger.exception("Watcher sweep error: %s", exc)
-                self.watcher_store.set_runtime_state(
-                    owner_mode="external" if self.owner_mode == "external" else "embedded",
-                    owner_pid=os.getpid(),
-                    state="error",
-                    last_error=str(exc),
-                )
-            self._wakeup.wait(timeout=self.sweep_interval_seconds)
-            self._wakeup.clear()
+        try:
+            while not self._stop_event.is_set():
+                try:
+                    now_mono = time.monotonic()
+                    if not self._paused:
+                        self._sync_observer_watches()
+                        if (
+                            now_mono - self._last_full_scan_mono
+                        ) >= self.full_scan_interval_seconds:
+                            self._scan_all_sources(update_baseline_only=False)
+                            self._last_full_scan_mono = time.monotonic()
+                        self._process_pending_once()
+                        self.watcher_store.set_runtime_state(
+                            owner_mode="external" if self.owner_mode == "external" else "embedded",
+                            owner_pid=os.getpid(),
+                            state="paused" if self._paused else "running",
+                            last_scan_at=utc_now_iso(),
+                            bump_revision=False,
+                        )
+                except Exception as exc:  # pragma: no cover - defensive background guard
+                    _logger.exception("Watcher sweep error: %s", exc)
+                    try:
+                        self.watcher_store.set_runtime_state(
+                            owner_mode="external" if self.owner_mode == "external" else "embedded",
+                            owner_pid=os.getpid(),
+                            state="error",
+                            last_error=str(exc),
+                        )
+                    except Exception:
+                        _logger.exception("Could not persist watcher failure; retrying next sweep")
+                self._wakeup.wait(timeout=self.sweep_interval_seconds)
+                self._wakeup.clear()
+        finally:
+            self._stop_observer()
+            if self._on_stopped is not None:
+                self._on_stopped()
 
     def _stop_observer(self) -> None:
         if self._observer is not None:
@@ -518,14 +534,7 @@ class TelemetryWatcherService:
         content_sha256: str,
         existing_receipt: IngestReceiptRecord | None,
     ) -> str | None:
-        # In-place modification of the same file keeping its own run_id may update that run cleanly.
-        if (
-            existing_receipt is not None
-            and existing_receipt.status == "ingested"
-            and existing_receipt.run_id == candidate_run_id
-        ):
-            return candidate_run_id
-
+        # Changed bytes are a new capture, even when the source path reuses its ID.
         def _is_taken(rid: str) -> bool:
             try:
                 self.run_store.load_run(rid)

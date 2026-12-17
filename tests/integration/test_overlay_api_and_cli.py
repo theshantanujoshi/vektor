@@ -18,7 +18,7 @@ from vektor.web.app import create_app
 def test_overlay_api_endpoints_pinning_and_isolation(tmp_path: Path) -> None:
     store = LocalRunStore(tmp_path / "store")
     app = create_app(store=store, enable_watcher=False)
-    client = TestClient(app)
+    client = TestClient(app, base_url="http://127.0.0.1")
 
     # Empty map context -> 404 structured ApiError envelope.
     missing = client.get("/api/overlay/brief", params={"map_uid": "UNKNOWN_MAP"})

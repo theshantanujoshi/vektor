@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import os
 import threading
 import webbrowser
 from pathlib import Path
@@ -12,6 +14,18 @@ from rich.console import Console
 from vektor.storage.store import LocalRunStore
 from vektor.watcher.locking import WatcherLock
 from vektor.web.app import create_app
+
+_RELOAD_CONFIG_ENV = "VEKTOR_UI_RELOAD_CONFIG"
+
+
+def create_reload_app():
+    """Importable child-process factory with the parent CLI's explicit settings."""
+    config = json.loads(os.environ[_RELOAD_CONFIG_ENV])
+    return create_app(
+        data_dir=Path(config["data_dir"]),
+        enable_watcher=config["enable_watcher"],
+        watcher_scan_existing=config["watcher_scan_existing"],
+    )
 
 
 def run_ui_server(
@@ -56,7 +70,27 @@ def run_ui_server(
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
 
     if reload:
-        uvicorn.run("vektor.web.app:create_app", factory=True, host=host, port=port, reload=True)
+        previous = os.environ.get(_RELOAD_CONFIG_ENV)
+        os.environ[_RELOAD_CONFIG_ENV] = json.dumps(
+            {
+                "data_dir": str(store.base_dir.resolve()),
+                "enable_watcher": enable_watcher,
+                "watcher_scan_existing": watcher_scan_existing,
+            }
+        )
+        try:
+            uvicorn.run(
+                "vektor.web.server:create_reload_app",
+                factory=True,
+                host=host,
+                port=port,
+                reload=True,
+            )
+        finally:
+            if previous is None:
+                os.environ.pop(_RELOAD_CONFIG_ENV, None)
+            else:
+                os.environ[_RELOAD_CONFIG_ENV] = previous
     else:
         app = create_app(
             store=store,

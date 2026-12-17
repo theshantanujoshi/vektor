@@ -440,6 +440,7 @@ def watch(
             settle_seconds=settle_seconds,
             scan_existing_default=scan_existing,
             on_ingested=practice.record_ingested_run,
+            on_stopped=lock.release,
         )
         if once:
             counts = service.run_once(wait_for_settle=True)
@@ -485,7 +486,8 @@ def watch(
                 signal.signal(signal.SIGTERM, prev_term)
             service.stop()
     finally:
-        lock.release()
+        if "service" not in locals() or not service.is_running:
+            lock.release()
 
 
 @app.command()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from collections.abc import Callable
 
 from vektor.narrator.client import (
     ContextBudgetError,
@@ -25,6 +26,7 @@ from vektor.narrator.payloads import render_deterministic_fallback, render_narra
 from vektor.narrator.prompts import build_narration_messages, build_repair_messages
 from vektor.narrator.validator import run_grounded_generation
 from vektor.storage.store import LocalRunStore
+from vektor.watcher.capture import is_library_capture_active
 
 _logger = logging.getLogger(__name__)
 
@@ -41,7 +43,11 @@ class NarratorWorkerService:
         client: LocalOpenAIClient,
         lock: NarratorLock,
         poll_interval_s: float = 0.25,
+        capture_active: Callable[[], bool] | None = None,
     ) -> None:
+        self.capture_active = capture_active or (
+            lambda: is_library_capture_active(self.run_store.base_dir)
+        )
         self.run_store = run_store
         self.narrator_store = narrator_store
         self.prefs_store = prefs_store
@@ -95,7 +101,7 @@ class NarratorWorkerService:
                 attempt_count=cur.attempt_count,
             )
 
-    def stop(self, *, timeout_s: float = 5.0) -> None:
+    def stop(self, *, timeout_s: float = 5.0) -> bool:
         """Stop worker, abort active HTTP requests, cancel active job, and release lock."""
         self._stop_event.set()
         self._wakeup.set()
@@ -104,6 +110,8 @@ class NarratorWorkerService:
         thread = self._thread
         if thread is not None and thread.is_alive():
             thread.join(timeout=timeout_s)
+            if thread.is_alive():
+                return False
 
         with self._state_lock:
             active_id = self._active_narration_id
@@ -115,15 +123,39 @@ class NarratorWorkerService:
 
         self._thread = None
         self.lock.release()
+        return True
+
+    def _wait_for_capture(self) -> bool:
+        while not self._stop_event.is_set():
+            try:
+                if not self.capture_active():
+                    return True
+            except Exception:
+                _logger.exception("Capture status unavailable; deferring narration")
+            self._stop_event.wait(self.poll_interval_s)
+        return False
 
     def _run_loop(self) -> None:
-        while not self._stop_event.is_set():
-            claimed = self.narrator_store.claim_next_queued()
-            if claimed is None:
+        recover = False
+        try:
+            while not self._stop_event.is_set():
+                if not self._wait_for_capture():
+                    break
+                try:
+                    if recover:
+                        self.narrator_store.recover_orphaned_jobs()
+                        recover = False
+                    claimed = self.narrator_store.claim_next_queued()
+                    if claimed is not None:
+                        self._execute_job(claimed)
+                        continue
+                except Exception:
+                    recover = True
+                    _logger.exception("Narrator queue failed; retrying next poll")
                 self._wakeup.wait(timeout=self.poll_interval_s)
                 self._wakeup.clear()
-                continue
-            self._execute_job(claimed)
+        finally:
+            self.lock.release()
 
     def _job_config(
         self, rec: NarrationRecord, request_options: dict[str, object]
@@ -135,17 +167,29 @@ class NarratorWorkerService:
         return resolve_narrator_config(self.prefs_store, overrides=overrides)
 
     def _execute_job(self, rec: NarrationRecord) -> None:
-        job_inputs = self.narrator_store.get_job_inputs(rec.narration_id)
-        if job_inputs is None:
+        try:
+            job_inputs = self.narrator_store.get_job_inputs(rec.narration_id)
+            if job_inputs is None:
+                raise ValueError("Claimed narration has no job inputs")
+            payload_json, request_options = job_inputs
+            payload: RunDebriefPayload | HypothesisVerifyPayload
+            if rec.scope == "run_debrief":
+                payload = RunDebriefPayload.model_validate_json(payload_json)
+            else:
+                payload = HypothesisVerifyPayload.model_validate_json(payload_json)
+            det_md = rec.deterministic_markdown or render_deterministic_fallback(rec.scope, payload)
+        except (ValueError, TypeError) as exc:
+            self.narrator_store.complete_narration(
+                rec.narration_id,
+                status="failed",
+                rendered_markdown=rec.deterministic_markdown,
+                deterministic_markdown=rec.deterministic_markdown,
+                error_code="INVALID_JOB_PAYLOAD",
+                error_message=str(exc),
+                attempt_count=0,
+            )
             return
-        payload_json, request_options = job_inputs
-        payload: RunDebriefPayload | HypothesisVerifyPayload
-        if rec.scope == "run_debrief":
-            payload = RunDebriefPayload.model_validate_json(payload_json)
-        else:
-            payload = HypothesisVerifyPayload.model_validate_json(payload_json)
 
-        det_md = rec.deterministic_markdown or render_deterministic_fallback(rec.scope, payload)
         with self._state_lock:
             if self._stop_event.is_set():
                 self._mark_cancelled_if_running(rec.narration_id, det_md)
@@ -158,6 +202,8 @@ class NarratorWorkerService:
             messages, json_schema = build_narration_messages(rec.scope, payload)
 
             def _gen(msgs: list[dict[str, str]]) -> tuple[str, float]:
+                if not self._wait_for_capture():
+                    raise RuntimeError("Narration cancelled during capture deferral")
                 res = self.client.generate_structured_json(
                     config=config,
                     messages=msgs,

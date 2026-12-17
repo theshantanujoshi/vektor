@@ -151,9 +151,8 @@ def test_worker_serial_concurrency_repair_fallback_and_retry_recovery(tmp_path: 
                         "confidence_note": "100% certain.",
                     }
                 )
-            elif (
-                "hypothesis_verify" in user_txt
-                or (f'"{hyp_id}"' in user_txt and "run_debrief" not in user_txt)
+            elif "hypothesis_verify" in user_txt or (
+                f'"{hyp_id}"' in user_txt and "run_debrief" not in user_txt
             ):
                 content = valid_hyp_str
             elif mode == "repair_then_ok" and "previous JSON failed" not in user_txt:
@@ -300,7 +299,12 @@ def test_cli_sync_temporary_worker_no_wait_and_shutdown_cancel(tmp_path: Path) -
     worker.start()
     r_slow, _ = svc_w.enqueue_run_debrief(run_id, force=True)
     assert started_event.wait(timeout=3.0)
-    worker.stop(timeout_s=2.0)
+    # A bounded shutdown must retain ownership while an uninterruptible mock call
+    # is still in flight; releasing it would allow a second worker to race it.
+    assert worker.stop(timeout_s=0.01) is False
+    assert NarratorLock.inspect_owner(store.base_dir / "narrator.lock") is not None
+    allow_finish.set()
+    assert worker.stop(timeout_s=3.0) is True
     after_stop = ndb.get_narration(r_slow.narration_id)
     assert after_stop is not None and after_stop.status == "failed"
     assert NarratorLock.inspect_owner(store.base_dir / "narrator.lock") is None

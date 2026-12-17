@@ -264,19 +264,23 @@ def test_idempotency_dedup_collision_disambiguation_and_source_deletion(
     assert len(store.load_run("export").observations) == 8
     assert len(store.load_run(csv_b_rec.run_id).observations) == 9
 
-    # 5. Modifying existing path updates cleanly in-place without clobbering others.
+    # 5. Changed bytes receive a new identity, preserving the original analysis inputs.
     time.sleep(0.02)
     _write_openplanet_jsonl(good, run_id="op_shared", n_samples=14)
     res4 = service_restarted.run_once(wait_for_settle=True)
     assert res4["ingested"] == 1
-    assert len(store.load_run("op_shared").observations) == 14
+    assert len(store.load_run("op_shared").observations) == 10
+
+    changed = wstore.get_receipt(good)
+    assert changed is not None and changed.run_id != "op_shared"
+    assert len(store.load_run(changed.run_id).observations) == 14
 
     # 6. Deleting source file NEVER deletes run from vektor.db.
     good.unlink()
     service_restarted.run_once(wait_for_settle=True)
     deleted_rec = wstore.get_receipt(good)
     assert deleted_rec is not None and deleted_rec.source_missing is True
-    assert len(store.load_run("op_shared").observations) == 14
+    assert len(store.load_run("op_shared").observations) == 10
 
 
 def test_role_classification_new_only_and_auto_analyze_no_verify(tmp_path: Path) -> None:

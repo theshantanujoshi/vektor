@@ -165,9 +165,12 @@ def _build_grounded_json_from_prompt(user_txt: str) -> str:
 def test_narrator_api_endpoints_isolation_staleness_and_cli(tmp_path: Path) -> None:
     with _MockOpenAILoopbackServer() as llm:
         store = LocalRunStore(tmp_path / "home")
-        app = create_app(store=store, enable_watcher=False, enable_narrator=True)
+        app = create_app(
+            store=store, enable_watcher=False, enable_narrator=True,
+            openplanet_default_dir=tmp_path / "captures",
+        )
 
-        with TestClient(app) as client:
+        with TestClient(app, base_url="http://127.0.0.1") as client:
             # Seed synthetic baseline suite & analyze one player run.
             seeded = client.post(
                 "/api/runs/synthetic-seed", json={"scenario": "baseline_suite"}

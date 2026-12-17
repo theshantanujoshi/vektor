@@ -13,6 +13,56 @@ from vektor.storage.store import LocalRunStore
 from vektor.web.app import create_app
 
 
+def test_local_api_rejects_foreign_writes_and_hosts(tmp_path):
+    from vektor.web.app import create_app
+
+    app = create_app(
+        data_dir=tmp_path,
+        enable_watcher=False,
+        enable_narrator=False,
+        enable_intelligence_worker=False,
+        openplanet_default_dir=tmp_path / "captures",
+    )
+    client = TestClient(app, base_url="http://127.0.0.1:8420")
+    assert client.get("/api/health", headers={"Host": "evil.example"}).status_code == 400
+    bad = {"file": ("capture.jsonl", b"not telemetry", "application/octet-stream")}
+    assert (
+        client.post(
+            "/api/runs/ingest", files=bad, headers={"Origin": "https://evil.example"}
+        ).status_code
+        == 403
+    )
+    assert app.state.store.list_runs() == []
+    assert client.post("/api/runs/ingest", files=bad).status_code != 403
+
+
+def test_legacy_library_serves_migration_guidance_without_workers(tmp_path):
+    import sqlite3
+
+    from vektor.storage.comparability import legacy_comparability_key
+
+    store = LocalRunStore(tmp_path)
+    run = generate_synthetic_suite()["baseline_runs"][0]
+    run = run.model_copy(
+        update={"context": run.context.model_copy(update={"map_or_seed": "UID_LEGACY"})}
+    )
+    store.save_run(run)
+    with sqlite3.connect(store.db_path) as conn:
+        conn.execute(
+            "UPDATE runs SET comparability_key=?", (legacy_comparability_key(run.context),)
+        )
+        conn.execute("DELETE FROM storage_meta")
+    app = create_app(store=store)
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        assert client.get("/api/health").json()["status"] == "migration_required"
+        response = client.get("/api/runs")
+        assert response.status_code == 503
+        assert response.json()["error"]["code"] == "COMPARABILITY_MIGRATION_REQUIRED"
+        assert "vektor.storage.comparability" in response.json()["error"]["message"]
+        assert not hasattr(app.state, "watcher_service")
+        assert client.get("/api/runs", headers={"Host": "evil.example"}).status_code == 400
+
+
 def _sample_openplanet_jsonl(map_uid: str = "UID_WEB_01", run_id: str = "web_op_1") -> bytes:
     meta = {
         "type": "metadata",
@@ -43,10 +93,37 @@ def _sample_openplanet_jsonl(map_uid: str = "UID_WEB_01", run_id: str = "web_op_
     return ("\n".join(lines) + "\n").encode()
 
 
+def test_reimport_is_idempotent_and_changed_run_id_returns_conflict(tmp_path):
+    app = create_app(
+        data_dir=tmp_path,
+        enable_watcher=False,
+        enable_narrator=False,
+        enable_intelligence_worker=False,
+        openplanet_default_dir=tmp_path / "captures",
+    )
+    client = TestClient(app, base_url="http://127.0.0.1")
+    original = _sample_openplanet_jsonl()
+
+    def upload(payload):
+        return client.post("/api/runs/ingest", files={"file": ("lap.jsonl", payload)})
+
+    assert upload(original).status_code == 201
+    imported_at = app.state.store.load_run("web_op_1").created_at
+    duplicate = upload(original)
+    assert duplicate.status_code == 201
+    assert duplicate.json()["created_at"] == imported_at.isoformat().replace("+00:00", "Z")
+    assert app.state.store.load_run("web_op_1").created_at == imported_at
+    changed = original.replace(b'"speed_ms": 30.0', b'"speed_ms": 31.0')
+    response = upload(changed)
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "RUN_IDENTITY_CONFLICT"
+    assert app.state.store.load_run("web_op_1").observations[0].speed_ms == 30
+
+
 def test_web_api_full_7_step_loop_and_history(tmp_path: Path) -> None:
     store = LocalRunStore(tmp_path / "store")
     app = create_app(store=store)
-    client = TestClient(app)
+    client = TestClient(app, base_url="http://127.0.0.1")
 
     health = client.get("/api/health")
     assert health.status_code == 200
@@ -102,9 +179,7 @@ def test_web_api_full_7_step_loop_and_history(tmp_path: Path) -> None:
     assert proj["attributions"][0]["support_label"] == "most_supported_explanation"
 
     # Step 5-7: Generate follow-up complied runs and verify hypothesis.
-    followup_seed = client.post(
-        "/api/runs/synthetic-seed", json={"scenario": "followup_complied"}
-    )
+    followup_seed = client.post("/api/runs/synthetic-seed", json={"scenario": "followup_complied"})
     assert followup_seed.status_code == 201
     followup_ids = [r["run_id"] for r in followup_seed.json()["created_runs"]]
 
@@ -161,7 +236,7 @@ def test_web_api_error_envelopes_and_spa_fallback(tmp_path: Path) -> None:
     )
 
     app = create_app(store=store, static_dir=static_dir, max_upload_bytes=256)
-    client = TestClient(app)
+    client = TestClient(app, base_url="http://127.0.0.1")
 
     # 404 on missing run and unknown /api route (never swallowed by SPA index.html).
     r404 = client.get("/api/runs/missing_run")
@@ -217,7 +292,7 @@ def test_web_api_error_envelopes_and_spa_fallback(tmp_path: Path) -> None:
 
     # Also verify explicit 503 SPA_NOT_BUILT behavior when static directory has no index.html.
     unbuilt_app = create_app(store=store, static_dir=tmp_path / "missing_static")
-    unbuilt_client = TestClient(unbuilt_app)
+    unbuilt_client = TestClient(unbuilt_app, base_url="http://127.0.0.1")
     assert unbuilt_client.get("/api/health").json()["spa_built"] is False
     unbuilt_root = unbuilt_client.get("/")
     assert unbuilt_root.status_code == 503

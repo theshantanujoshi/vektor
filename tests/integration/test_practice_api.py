@@ -33,7 +33,7 @@ def test_session_curation_reference_and_progression(tmp_path: Path, suite) -> No
     store.save_run(other)
     scope = {"player_id": run.player_id, "comparability_key": run.context.comparability_key()}
 
-    with TestClient(_app(store)) as client:
+    with TestClient(_app(store), base_url="http://127.0.0.1") as client:
         invalid = client.post("/api/sessions", json={**scope, "title": " "})
         assert invalid.status_code == 422
         created = client.post("/api/sessions", json={**scope, "title": "Practice"})
@@ -82,7 +82,7 @@ def test_delete_fence_cancellation_and_tombstone_restore(
     run = suite["baseline_runs"][0]
     store.save_run(run)
     app = _app(store)
-    with TestClient(app, raise_server_exceptions=False) as client:
+    with TestClient(app, base_url="http://127.0.0.1", raise_server_exceptions=False) as client:
         url = f"/api/runs/{run.run_id}"
         pin = {
             "map_uid": run.context.map_or_seed,
@@ -149,7 +149,7 @@ def test_cohort_http_workflow_and_reference_citation(tmp_path: Path, suite) -> N
 
     url = f"/api/hypotheses/{hypotheses[0].hypothesis_id}"
     run_url = f"/api/runs/{followup.run_id}"
-    with TestClient(_app(store)) as client:
+    with TestClient(_app(store), base_url="http://127.0.0.1") as client:
         assert client.get(f"{url}/cohort").json() is None
         focused = client.post("/api/sessions", json={
             "player_id": target.player_id,
@@ -197,7 +197,7 @@ def test_upload_respects_legacy_raw_only_tombstone(tmp_path: Path) -> None:
     fixture = Path(__file__).resolve().parents[2] / "examples" / "sample_openplanet_capture.jsonl"
     capture = fixture.read_bytes()
     files = {"file": ("capture.jsonl", capture, "application/x-ndjson")}
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://127.0.0.1") as client:
         first = client.post("/api/runs/ingest", files=files, data={"run_id": "first-upload"})
         assert first.status_code == 201
         with app.state.practice_service.practice_store.write() as conn:
@@ -218,7 +218,7 @@ def test_upload_respects_legacy_raw_only_tombstone(tmp_path: Path) -> None:
 def test_corrupt_practice_store_only_disables_practice_routes(tmp_path: Path) -> None:
     store = LocalRunStore(tmp_path)
     (tmp_path / "practice.db").mkdir()
-    with TestClient(_app(store)) as client:
+    with TestClient(_app(store), base_url="http://127.0.0.1") as client:
         assert client.get("/api/health").status_code == 200
         response = client.get("/api/sessions")
         assert response.status_code == 503

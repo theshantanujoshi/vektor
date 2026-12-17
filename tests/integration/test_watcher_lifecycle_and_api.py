@@ -66,7 +66,7 @@ def test_watcher_api_lifecycle_sources_retry_and_openplanet_discovery(tmp_path: 
         openplanet_default_dir=op_dir,
     )
 
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://127.0.0.1") as client:
         status0 = client.get("/api/watcher/status")
         assert status0.status_code == 200
         body0 = status0.json()
@@ -155,7 +155,7 @@ def test_external_watcher_process_lock_and_data_version_invalidation(tmp_path: P
 
     # Start a UI app with embedded watcher DISABLED first, read initial runs into ProjectionService.
     app_no_watch = create_app(store=store, enable_watcher=False)
-    client0 = TestClient(app_no_watch)
+    client0 = TestClient(app_no_watch, base_url="http://127.0.0.1")
     assert client0.get("/api/runs").json()["runs"] == []
 
     # Drop a file and run standalone `vektor watch --once` externally (separate CLI write).
@@ -215,7 +215,7 @@ def test_external_watcher_process_lock_and_data_version_invalidation(tmp_path: P
 
         # Repeated create_app() with enable_watcher=True starts cleanly in external observer mode!
         app_obs = create_app(store=LocalRunStore(data_dir), enable_watcher=True)
-        with TestClient(app_obs) as obs_client:
+        with TestClient(app_obs, base_url="http://127.0.0.1") as obs_client:
             st = obs_client.get("/api/watcher/status")
             assert st.status_code == 200
             payload = st.json()

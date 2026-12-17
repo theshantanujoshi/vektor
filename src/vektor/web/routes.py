@@ -51,7 +51,7 @@ from vektor.practice.tombstones import (
     list_excluded_run_ids,
     list_pending_delete_run_ids,
 )
-from vektor.storage.store import LocalRunStore
+from vektor.storage.store import LocalRunStore, RunIdentityConflictError
 from vektor.watcher.db import (
     WatcherStore,
     default_openplanet_runs_dir,
@@ -338,6 +338,8 @@ def build_api_router() -> APIRouter:
                     context_overrides=overrides or None,
                     run_id=run_id or None,
                 )
+            except RunIdentityConflictError as exc:
+                raise ApiError(409, "RUN_IDENTITY_CONFLICT", str(exc)) from exc
             except KeyError as exc:
                 raise ApiError(400, "UNSUPPORTED_GAME", str(exc)) from exc
             except (DeletedRunTombstoneError, RunPendingDeletionError, TombstoneReadinessError):
@@ -350,7 +352,9 @@ def build_api_router() -> APIRouter:
                 ) from exc
 
         request.app.state.on_ingested(saved.run_id)
-        return proj.summarize_run(saved, has_attributions=False)
+        return proj.summarize_run(
+            saved, has_attributions=bool(store.list_attributions(saved.run_id))
+        )
 
     @router.post("/runs/synthetic-seed", status_code=201, response_model=SyntheticSeedResponseDTO)
     def seed_synthetic_runs(

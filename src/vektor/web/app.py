@@ -37,6 +37,10 @@ from vektor.practice.tombstones import (
     RunPendingDeletionError,
     TombstoneReadinessError,
 )
+from vektor.storage.comparability import (
+    ComparabilityMigrationRequiredError,
+    assert_comparability_ready,
+)
 from vektor.storage.store import LocalRunStore
 from vektor.watcher.db import (
     WatcherStore,
@@ -50,6 +54,7 @@ from vektor.web.intelligence_routes import create_intelligence_router
 from vektor.web.practice_routes import create_practice_router
 from vektor.web.projections import ProjectionService
 from vektor.web.routes import ApiError, build_api_router
+from vektor.web.security import LocalRequestBoundary
 
 _DEFAULT_STATIC_DIR = Path(__file__).resolve().parent / "static"
 _DEFAULT_MAX_UPLOAD_BYTES = 50 * 1024 * 1024
@@ -75,6 +80,15 @@ def create_app(
     resolved_store = store or LocalRunStore(data_dir)
     configure_wal_sqlite(resolved_store.db_path)
     resolved_static = Path(static_dir) if static_dir is not None else _DEFAULT_STATIC_DIR
+    try:
+        assert_comparability_ready(resolved_store.base_dir)
+    except ComparabilityMigrationRequiredError as exc:
+        from vektor.web.migration import create_migration_app
+
+        logger.warning("Library requires offline comparability migration: %s", exc)
+        return create_migration_app(
+            base_dir=resolved_store.base_dir, static_dir=resolved_static, detail=str(exc)
+        )
     resolved_op_default = (
         Path(openplanet_default_dir)
         if openplanet_default_dir is not None
@@ -141,6 +155,7 @@ def create_app(
         prefs_store=narrator_prefs,
         client=narrator_client,
         lock=narrator_lock,
+        capture_active=intelligence_worker.is_capture_active,
     )
     narrator_service = PracticeNarratorService(
         run_store=resolved_store,
@@ -174,6 +189,7 @@ def create_app(
                         settle_seconds=watcher_settle_seconds,
                         scan_existing_default=watcher_scan_existing,
                         on_ingested=on_ingested,
+                        on_stopped=watcher_lock.release,
                     )
                     service.start()
                     fastapi_app.state.watcher_service = service
@@ -187,10 +203,10 @@ def create_app(
             intelligence_worker.stop(timeout_s=2.0)
             if narrator_worker.is_running:
                 narrator_worker.stop()
-            if service is not None:
-                service.stop()
+            stopped = service is None or service.stop()
+            if stopped:
                 fastapi_app.state.watcher_service = None
-            if watcher_lock.acquired:
+            if stopped and watcher_lock.acquired:
                 watcher_lock.release()
             projections.close()
 
@@ -234,6 +250,8 @@ def create_app(
         allow_headers=["*"],
     )
 
+    app.add_middleware(LocalRequestBoundary)
+
     @app.exception_handler(ApiError)
     async def _api_error_handler(_request: Request, exc: ApiError) -> JSONResponse:
         payload = ErrorEnvelope(
@@ -260,7 +278,9 @@ def create_app(
     @app.exception_handler(DeletedRunTombstoneError)
     @app.exception_handler(TombstoneReadinessError)
     async def _lifecycle_error_handler(request: Request, exc: Exception) -> JSONResponse:
-        if isinstance(exc, RunExcludedError):
+        if isinstance(exc, ComparabilityMigrationRequiredError):
+            error = ApiError(503, "COMPARABILITY_MIGRATION_REQUIRED", str(exc))
+        elif isinstance(exc, RunExcludedError):
             error = ApiError(409, "RUN_EXCLUDED", str(exc), {"run_ids": [exc.run_id]})
         elif isinstance(exc, RunPendingDeletionError):
             error = ApiError(409, "RUN_PENDING_DELETION", str(exc), {"run_ids": exc.run_ids})
