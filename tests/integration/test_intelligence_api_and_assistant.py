@@ -58,6 +58,7 @@ def app(tmp_path, monkeypatch, suite):
 
     return create_app(
         store=store,
+        openplanet_default_dir=tmp_path / "op",
         enable_watcher=False,
         enable_narrator=False,
         enable_intelligence_worker=False,
@@ -71,7 +72,7 @@ def _chat(client, **updates):
 
 def test_offline_routes_and_conversation_compaction(app):
     app.state.intelligence_service.compaction_threshold = 4
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://127.0.0.1") as client:
         status = client.get("/api/intelligence/status").json()
         assert set(status) == {
             "ollama_status",
@@ -147,7 +148,7 @@ def test_ollama_planning_and_bounded_repair(app, monkeypatch, bad):
     monkeypatch.setattr(
         app.state.intelligence_service.client, "_transport", httpx.MockTransport(handler)
     )
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://127.0.0.1") as client:
         response = _chat(client).json()
         assert response["ollama_used"] and not response["degraded"]
         assert (
@@ -207,7 +208,7 @@ def test_rejected_synthesis_falls_back_and_remote_config_never_connects(app, mon
     monkeypatch.setattr(
         app.state.intelligence_service.client, "_transport", httpx.MockTransport(handler)
     )
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://127.0.0.1") as client:
         result = _chat(client).json()
         assert result["degraded"] and not result["ollama_used"]
         assert "987654" not in result["message"]["content"]
@@ -233,7 +234,7 @@ def test_single_quoted_cte_sources_are_reserved(app, name):
 
 
 def test_capture_retrain_reset_and_dto_decoding(app, monkeypatch):
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://127.0.0.1") as client:
         sentinel = app.state.store.base_dir / "capture.active"
         sentinel.touch()
         result = client.post("/api/intelligence/retrain").json()
@@ -263,7 +264,7 @@ def test_capture_retrain_reset_and_dto_decoding(app, monkeypatch):
 @pytest.mark.parametrize("operation", ["exclude", "delete"])
 def test_lifecycle_callbacks_invalidate_saved_evidence(app, operation):
     run_id = app.state.store.list_runs()[0].run_id
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://127.0.0.1") as client:
         response = _chat(client, context={"selected_run_id": run_id}).json()
         cid = response["conversation_id"]
         assert response["message"]["charts"]
@@ -289,7 +290,7 @@ def test_background_worker_lifespan_stops_cleanly(tmp_path, monkeypatch):
     monkeypatch.setattr("vektor.watcher.db.default_openplanet_runs_dir", lambda: tmp_path / "op")
     app = create_app(data_dir=tmp_path, enable_watcher=False, enable_narrator=False)
     started = time.monotonic()
-    with TestClient(app):
+    with TestClient(app, base_url="http://127.0.0.1"):
         assert app.state.intelligence_worker.is_running
     assert not app.state.intelligence_worker.is_running
     assert not app.state.intelligence_worker.lock.acquired
@@ -297,7 +298,7 @@ def test_background_worker_lifespan_stops_cleanly(tmp_path, monkeypatch):
 
 
 def test_persisted_ml_dto_contract_and_chart_kinds(app):
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://127.0.0.1") as client:
         source = app.state.intelligence_service._rows("SELECT * FROM v_trainable_runs")[0]
         run_id, key, player = source["run_id"], source["comparability_key"], source["player_id"]
         records = {
@@ -407,7 +408,87 @@ def test_model_unconfigured_or_unavailable_is_degraded(app, monkeypatch, model):
         "_transport",
         httpx.MockTransport(lambda request: httpx.Response(200, json={"data": []})),
     )
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://127.0.0.1") as client:
         result = _chat(client).json()
         assert result["degraded"] and not result["ollama_used"]
         assert result["message"]["charts"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Your measured lap time is 99999ms.",
+        "Your measured lap time is 99999 ms.",
+        "Your measured lap time is 3ms over 15000 laps.",
+        "Observed total_time_ms 3 and sample_count 15000.",
+    ],
+)
+def test_validator_rejects_prompt_numbers_and_reassigned_measurements(text):
+    result = AssistantResponseValidator().validate(
+        text,
+        {"total_time_ms": 15000, "sample_count": 3},
+        user_prompt="Was my measured time 99999?",
+    )
+    assert not result.valid
+
+
+def test_validator_user_number_quote_does_not_license_following_claim():
+    validator = AssistantResponseValidator()
+    assert validator.validate("You asked about 123.", [], user_prompt="123").valid
+    assert not validator.validate(
+        "You asked about 123. Your measured time is 123 ms.", [], user_prompt="123"
+    ).valid
+    assert validator.validate(
+        "Observed total_time_ms 15000 and sample_count 3.",
+        {"total_time_ms": 15000, "sample_count": 3},
+    ).valid
+
+
+@pytest.mark.parametrize("capture_phase", ["before_planning", "before_synthesis", "before_repair"])
+def test_chat_defers_model_generation_when_capture_starts(app, monkeypatch, capture_phase):
+    sentinel = app.state.store.base_dir / "capture.active"
+    generated = []
+    if capture_phase == "before_planning":
+        sentinel.touch()
+
+    def handler(request):
+        if request.url.path.endswith("/models"):
+            return httpx.Response(200, json={"data": [{"id": "test-model"}]})
+        payload = json.loads(request.content)
+        generated.append(payload)
+        planning = "Plan up to" in payload["messages"][0]["content"]
+        if planning:
+            if capture_phase == "before_synthesis":
+                sentinel.touch()
+            output = {"plans": []}
+        else:
+            if capture_phase == "before_repair":
+                sentinel.touch()
+            output = {"content": "Measured 999999 ms."}
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(output)}}]})
+
+    monkeypatch.setattr(
+        app.state.intelligence_service.client, "_transport", httpx.MockTransport(handler)
+    )
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        response = _chat(client).json()
+    assert response["degraded"] and not response["ollama_used"]
+    assert (
+        len(generated)
+        == {"before_planning": 0, "before_synthesis": 1, "before_repair": 2}[capture_phase]
+    )
+
+
+def test_selected_run_focus_keeps_comparison_cohort_and_explicit_run_scope(app):
+    service = app.state.intelligence_service
+    service.indexer.sync_incremental()
+    run_id = service._rows("SELECT run_id FROM v_active_runs")[0]["run_id"]
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        comparison = _chat(
+            client, message="Compare my best and worst laps", context={"selected_run_id": run_id}
+        ).json()
+        assert len(comparison["message"]["charts"][0]["series"][0]["points"]) == 2
+        focused = _chat(
+            client, message="Show only this run", context={"selected_run_id": run_id}
+        ).json()
+        assert len(focused["message"]["charts"][0]["series"][0]["points"]) == 1

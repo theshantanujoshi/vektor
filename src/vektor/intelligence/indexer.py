@@ -18,6 +18,7 @@ from vektor.core.schema import CanonicalRun, RunContext
 from vektor.intelligence.schema import IndexReport, ensure_intelligence_schema
 from vektor.practice.fingerprint import compute_canonical_telemetry_sha256
 from vektor.practice.tombstones import TombstoneReadinessError, lifecycle_operation_lock
+from vektor.storage.comparability import assert_comparability_ready
 from vektor.storage.store import LocalRunStore
 
 
@@ -103,6 +104,7 @@ def _purge(conn: sqlite3.Connection, run_id: str) -> None:
     _invalidate(conn, run_id)
     conn.execute("DELETE FROM intel_segments WHERE run_id=?", (run_id,))
     conn.execute("DELETE FROM intel_runs WHERE run_id=?", (run_id,))
+    conn.execute("DELETE FROM intel_meta WHERE key=?", (f"indexer_archive:{run_id}",))
     conn.execute(
         "DELETE FROM intel_hypotheses WHERE EXISTS "
         "(SELECT 1 FROM json_each(baseline_run_ids_json) WHERE value=?) OR EXISTS "
@@ -124,6 +126,9 @@ class IntelligenceIndexer:
     def sync_incremental(self) -> IndexReport:
         report = IndexReport()
         with lifecycle_operation_lock(self.base_dir), ExitStack() as stack:
+            # Legacy case-folded map buckets must be migrated explicitly before
+            # any analytical read can reuse their derived joins or mirror rows.
+            assert_comparability_ready(self.base_dir)
             curations: dict[str, str] = {}
             blocked: set[str] = set()
             tombstone_hashes: set[tuple[str, str]] = set()
@@ -196,6 +201,7 @@ class IntelligenceIndexer:
                         raise ValueError("Observation archive escapes base directory")
                     archive = path.read_bytes()
                     context = RunContext.model_validate_json(row["context_json"])
+                    comp_key = context.comparability_key()
                     run_attrs = sorted(attrs.get(rid, []), key=lambda a: a["attribution_id"])
                     session = sessions.get(rid, {})
                     snapshot = next(
@@ -203,40 +209,69 @@ class IntelligenceIndexer:
                             s
                             for s in snapshots
                             if s.get("owner_run_id") == rid
-                            and s["comparability_key"] == row["comparability_key"]
+                            and s["comparability_key"] == comp_key
                             and not any(set(line["run_ids"]) & blocked for line in s["valid_lines"])
                         ),
                         None,
                     )
                     digest = hashlib.sha256(
                         json.dumps(
-                            [dict(row), run_attrs, session, snapshot], sort_keys=True
+                            [dict(row), run_attrs, session, snapshot, comp_key], sort_keys=True
                         ).encode()
                         + archive
                     ).hexdigest()
                     old = target.execute(
                         "SELECT source_digest FROM intel_runs WHERE run_id=?", (rid,)
                     ).fetchone()
-                    # Fingerprint even unchanged runs, since tombstones can change independently.
-                    loader = object.__new__(LocalRunStore)
-                    observations = loader._load_observations_npz(
-                        rid, path, json.loads(row["obs_meta_json"])
-                    )
-                    run = CanonicalRun(
-                        run_id=rid,
-                        player_id=row["player_id"],
-                        context=context,
-                        observations=observations,
-                        outcome=json.loads(row["outcome_json"]),
-                        events=json.loads(row["events_json"]),
-                    )
+                    cache_key = f"indexer_archive:{rid}"
+                    cached = target.execute(
+                        "SELECT value FROM intel_meta WHERE key=?", (cache_key,)
+                    ).fetchone()
+                    fingerprint = None
+                    if cached and old and old[0] == digest:
+                        try:
+                            verified = json.loads(cached[0])
+                            if verified["source_digest"] == digest:
+                                fingerprint = verified["telemetry_sha256"]
+                        except (ValueError, KeyError, TypeError):
+                            pass
+                    # Hash actual bytes on every sync so same-size out-of-band edits
+                    # cannot hide behind timestamps. Reuse the verified canonical
+                    # fingerprint only when archive AND source metadata match.
+                    if fingerprint is None:
+                        loader = object.__new__(LocalRunStore)
+                        loader.obs_dir = self.base_dir / "observations"
+                        observations = loader._load_observations_npz(
+                            rid, path, json.loads(row["obs_meta_json"])
+                        )
+                        run = CanonicalRun(
+                            run_id=rid,
+                            player_id=row["player_id"],
+                            context=context,
+                            observations=observations,
+                            outcome=json.loads(row["outcome_json"]),
+                            events=json.loads(row["events_json"]),
+                        )
+                        fingerprint = compute_canonical_telemetry_sha256(run)
                     if (
-                        row["comparability_key"],
-                        compute_canonical_telemetry_sha256(run),
+                        comp_key,
+                        fingerprint,
                     ) in tombstone_hashes:
                         report.skipped_runs += 1
                         continue
                     kept.add(rid)
+                    target.execute(
+                        "INSERT OR REPLACE INTO intel_meta (key,value) VALUES (?,?)",
+                        (
+                            cache_key,
+                            json.dumps(
+                                {
+                                    "source_digest": digest,
+                                    "telemetry_sha256": fingerprint,
+                                }
+                            ),
+                        ),
+                    )
                     if old and old[0] == digest:
                         report.unchanged_runs += 1
                         continue
@@ -260,7 +295,7 @@ class IntelligenceIndexer:
                         "run_id": rid,
                         "source_digest": digest,
                         "player_id": row["player_id"],
-                        "comparability_key": row["comparability_key"],
+                        "comparability_key": comp_key,
                         "game": context.game,
                         "ruleset": context.ruleset,
                         "map_or_seed": context.map_or_seed,

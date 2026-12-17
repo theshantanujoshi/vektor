@@ -604,3 +604,21 @@ def test_stop_timeout_retains_owner(stores):
     assert service.stop(timeout_s=3)
     assert contender.acquire()
     contender.release()
+
+
+def test_explicit_capture_roots_do_not_scan_unconfigured_default(stores, monkeypatch):
+    intel, source, home = stores
+    external = home / "unconfigured-global-source"
+    external.mkdir()
+    (external / "stale.jsonl.part").touch()
+    configured = home / "configured-source"
+    configured.mkdir()
+    monkeypatch.setattr("vektor.watcher.db.default_openplanet_runs_dir", lambda: external)
+    worker = IntelligenceWorkerService(
+        engine=StatsAndMLEngine(intel, source, home=home),
+        watch_sources=[configured],
+        idle_grace_s=0,
+    )
+    assert not worker.is_capture_active()
+    (configured / "live.jsonl.part").touch()
+    assert worker.is_capture_active()

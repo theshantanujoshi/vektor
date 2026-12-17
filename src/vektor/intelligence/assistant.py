@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import sqlite3
 import threading
 from contextlib import closing, suppress
@@ -275,6 +276,9 @@ class AssistantService:
             return bool(changed)
 
     def _generate(self, config, schema, instruction, payload):
+        # Recheck at every request, including synthesis and repair after planning.
+        if self.worker.is_capture_active():
+            raise RuntimeError("Capture active; local model generation deferred")
         # Historical/user/tool text remains untrusted JSON in a user role, never system text.
         result = self.client.generate_structured_json(
             config=config,
@@ -297,7 +301,14 @@ class AssistantService:
             filters["comparability_key"] = context.selected_comp_key
         if context.practice_session_id:
             filters["session_id"] = context.practice_session_id
-        run_ids = [context.selected_run_id] if context.selected_run_id else []
+        explicit_run = bool(
+            re.search(r"\b(?:this|selected|current)\s+(?:run|lap)\b", message, re.I)
+            or (context.selected_run_id and context.selected_run_id in message)
+        )
+        run_ids = [context.selected_run_id] if context.selected_run_id and explicit_run else []
+        if context.selected_run_id and not filters.get("comparability_key"):
+            # A missing/deleted focus must not broaden to unrelated historical maps.
+            run_ids = [context.selected_run_id]
         operation = "compute_trend_and_consistency"
         view = "v_active_runs"
         variables = []
@@ -589,7 +600,9 @@ class AssistantService:
                         self._generate(
                             config,
                             _Narrative.model_json_schema(),
-                            "Explain only supplied receipts. No invented numbers, IDs, URLs, HTML, "
+                            "Explain only supplied receipts using prose without numeric "
+                            "measurements; deterministic charts display the numbers. "
+                            "No invented IDs, URLs, HTML, "
                             "or causal claims without a cited SUPPORTED hypothesis.",
                             payload,
                         )
@@ -599,6 +612,7 @@ class AssistantService:
                         receipts,
                         user_prompt=message,
                         supported_hypotheses=receipts["hypotheses"],
+                        allow_numeric_prose=False,
                     )
                     if verdict.valid:
                         content, used = draft.content, True

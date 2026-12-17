@@ -7,6 +7,7 @@ import sqlite3
 import threading
 import time
 from contextlib import closing
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -298,7 +299,8 @@ class AnalyticalQueryExecutor:
                     rows = [
                         dict(r)
                         for r in conn.execute(
-                            f"SELECT * FROM {view}{clause} ORDER BY {order},1 LIMIT ?",
+                            f"SELECT * FROM {view}{clause} ORDER BY {order} "
+                            f"{'DESC' if plan.descending else 'ASC'},1 LIMIT ?",
                             [*params, plan.limit],
                         )
                     ]
@@ -328,6 +330,15 @@ class AnalyticalQueryExecutor:
 
     @staticmethod
     def _trend(rows: list[dict[str, Any]], plan: AnalyticalQueryPlan) -> dict[str, Any]:
+        # ORDER/LIMIT select the requested cohort; direction must not reverse time.
+        def chronological(row):
+            raw = row.get("created_at")
+            if raw is None:
+                return (datetime.min.replace(tzinfo=UTC), str(row.get("run_id", "")))
+            date = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            return (date.replace(tzinfo=date.tzinfo or UTC), str(row.get("run_id", "")))
+
+        rows = sorted(rows, key=chronological)
         output: dict[str, Any] = {}
         for metric in plan.metrics:
             y = np.asarray([r[metric] for r in rows if r[metric] is not None], dtype=float)

@@ -79,7 +79,8 @@ class IntelligenceWorkerService:
                 )
         from vektor.watcher.db import default_openplanet_runs_dir
 
-        paths.append(default_openplanet_runs_dir())
+        if not self.watch_sources:
+            paths.append(default_openplanet_runs_dir())
         return paths
 
     def is_capture_active(self) -> bool:

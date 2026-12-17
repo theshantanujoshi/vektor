@@ -163,7 +163,17 @@ def test_incremental_npz_sessions_and_permission(tmp_path: Path) -> None:
         assert row[4] == 3
         assert conn.execute("SELECT run_id FROM v_trainable_runs").fetchall() == [("r0",)]
         assert conn.execute("SELECT COUNT(*) FROM v_active_segments").fetchone()[0] == 2
-    store.save_run(_run(number=2))
+    original = _run()
+    updated = original.model_copy(
+        update={
+            "outcome": original.outcome.model_copy(
+                update={
+                    "segment_outcomes": _run(number=2).outcome.segment_outcomes,
+                }
+            ),
+        }
+    )
+    store.save_run(updated, analysis_update=True)
     assert indexer.sync_incremental().indexed_runs == 1
 
 
@@ -338,3 +348,63 @@ def test_readonly_rejects_base_tables_and_stacked_statements(tmp_path: Path) -> 
     for sql in ["SELECT * FROM intel_runs", "SELECT 1; SELECT 2", "PRAGMA table_info(intel_runs)"]:
         with pytest.raises(ValueError):
             executor.run_readonly_sql(sql)
+
+
+def test_nonquery_descending_limit_selects_latest_but_trend_is_chronological(tmp_path):
+    store = LocalRunStore(tmp_path)
+    for i in range(4):
+        store.save_run(_run(f"r{i}", number=i))
+    result = AnalyticalQueryExecutor(tmp_path).run_plan(
+        AnalyticalQueryPlan(
+            operation="compute_trend_and_consistency",
+            order_by="created_at",
+            descending=True,
+            limit=3,
+        )
+    )
+    assert [row["run_id"] for row in result.rows] == ["r3", "r2", "r1"]
+    assert result.metrics["total_time_ms"]["theil_slope"] == -10
+
+
+def test_unchanged_archives_reuse_fingerprint_without_decompression(tmp_path, monkeypatch):
+    store = LocalRunStore(tmp_path)
+    store.save_run(_run())
+    IntelligenceIndexer(tmp_path).sync_incremental()
+    import vektor.intelligence.indexer as module
+
+    def unexpected_load(*args, **kwargs):
+        raise AssertionError("Unchanged archive decompressed")
+
+    monkeypatch.setattr(module.np, "load", unexpected_load)
+    # A fresh indexer instance must reuse the verified persisted fingerprint too.
+    assert IntelligenceIndexer(tmp_path).sync_incremental().unchanged_runs == 1
+
+
+def test_cached_archive_fingerprint_still_matches_new_content_tombstone(tmp_path):
+    from vektor.practice.fingerprint import compute_canonical_telemetry_sha256
+
+    store = LocalRunStore(tmp_path)
+    run = _run()
+    store.save_run(run)
+    _practice(tmp_path)
+    indexer = IntelligenceIndexer(tmp_path)
+    indexer.sync_incremental()
+    with sqlite3.connect(tmp_path / "practice.db") as conn:
+        conn.execute(
+            "INSERT INTO deleted_tombstones "
+            "(tombstone_id,run_id,comparability_key,telemetry_sha256,deleted_at,created_at) "
+            "VALUES ('other','different',?,?,'now','now')",
+            (run.context.comparability_key(), compute_canonical_telemetry_sha256(run)),
+        )
+    assert indexer.sync_incremental().deleted_runs == 1
+
+
+def test_indexer_refuses_legacy_context_key_before_publishing_mirror(tmp_path):
+    store = LocalRunStore(tmp_path)
+    store.save_run(_run())
+    indexer = IntelligenceIndexer(tmp_path)
+    indexer.sync_incremental()
+    with sqlite3.connect(store.db_path) as conn:
+        conn.execute("UPDATE runs SET comparability_key='legacy-context-key'")
+    with pytest.raises(TombstoneReadinessError, match='[Mm]igrat'):
+        AnalyticalQueryExecutor(tmp_path).run_readonly_sql('SELECT * FROM v_active_runs')
